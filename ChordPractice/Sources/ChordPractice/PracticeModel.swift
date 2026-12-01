@@ -100,6 +100,10 @@ final class PracticeModel: ObservableObject {
         player.strum(v.midiNotes)
     }
 
+    func play(voicing: GuitarVoicing) {
+        player.strum(voicing.midiNotes)
+    }
+
     func play(_ chord: Chord) {
         guard let v = GuitarChords.voicings(for: chord).first else { return }
         player.strum(v.midiNotes)

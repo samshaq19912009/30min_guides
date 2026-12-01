@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 import ChordCore
 
 /// 吉他和弦指板图：竖线是琴弦（左边 6 弦），横线是品丝
@@ -7,8 +8,12 @@ struct ChordDiagramView: View {
     var rootPitchClass: Int? = nil
     /// 在高亮（深色）背景上绘制
     var inverted: Bool = false
+    /// 音高类 → 圆点里显示的标签（R、3、♭7 ……）；为 nil 时只标根音 R
+    var toneLabels: [Int: String]? = nil
+    /// 在每根弦下方写出音名（6 弦 → 1 弦）
+    var stringNoteNames: [String]? = nil
 
-    private let fretCount = 5
+    private var fretCount: Int { 5 }
 
     var body: some View {
         Canvas { ctx, size in
@@ -19,7 +24,7 @@ struct ChordDiagramView: View {
             let left = size.width * 0.2
             let right = size.width * 0.08
             let top = size.height * 0.15
-            let bottom = size.height * 0.04
+            let bottom = size.height * (stringNoteNames == nil ? 0.04 : 0.12)
             let stringGap = (size.width - left - right) / 5
             let fretGap = (size.height - top - bottom) / CGFloat(fretCount)
             let radius = min(stringGap, fretGap) * 0.36
@@ -80,9 +85,18 @@ struct ChordDiagramView: View {
                 let dot = Path(ellipseIn: CGRect(x: center.x - radius, y: center.y - radius,
                                                  width: radius * 2, height: radius * 2))
                 ctx.fill(dot, with: .color(isRoot ? rootColor : ink))
-                if isRoot {
-                    ctx.draw(Text("R").font(.system(size: fontSize * 0.85, weight: .bold)).foregroundColor(dotTextColor),
+                let label = toneLabels?[pc] ?? (isRoot ? "R" : nil)
+                if let label {
+                    ctx.draw(Text(label).font(.system(size: fontSize * (label.count > 1 ? 0.7 : 0.85), weight: .bold))
+                                .foregroundColor(isRoot ? dotTextColor : (inverted ? .accentColor : Color(nsColor: .windowBackgroundColor))),
                              at: center)
+                }
+            }
+            // 弦下方的音名
+            if let names = stringNoteNames {
+                for (s, name) in names.enumerated() where s < 6 {
+                    ctx.draw(Text(name).font(.system(size: fontSize, weight: .medium)).foregroundColor(ink.opacity(0.8)),
+                             at: CGPoint(x: x(s), y: size.height - bottom * 0.45))
                 }
             }
         }

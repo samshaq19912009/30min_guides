@@ -96,6 +96,50 @@ final class ChordCoreTests: XCTestCase {
         }
     }
 
+    func testStringDetailsExplainEachNote() {
+        let c = Chord(root: NoteName("C")!, quality: .major, degree: 3)
+        let barre = GuitarChords.voicings(for: c).first(where: { $0.frets[0] == 8 })!
+        let details = barre.details(for: c)
+        XCTAssertEqual(details[0].sentence, "6弦 第8品 → C（根音）")
+        XCTAssertEqual(details[1].sentence, "5弦 第10品 → G（五音）")
+        XCTAssertEqual(details[3].sentence, "3弦 第9品 → E（三音）")
+        XCTAssertEqual(barre.barre?.fret, 8)
+
+        let open = GuitarChords.voicings(for: c).first!
+        let openDetails = open.details(for: c)
+        XCTAssertEqual(openDetails[0].sentence, "6弦 不弹（×）")
+        XCTAssertEqual(openDetails[5].sentence, "1弦 空弦 → E（三音）")
+        XCTAssertEqual(c.formula, "1 3 5")
+
+        let tips = ChordExplainer.playingTips(for: barre, chord: c)
+        XCTAssertTrue(tips.contains { $0.contains("食指在第8品横按 6弦到 1弦") })
+        XCTAssertTrue(tips.contains { $0.contains("原位和弦") })
+    }
+
+    func testFunctionExplanations() {
+        let g = MusicKey(tonicPitchClass: 7, mode: .major)
+        let d = g.chord(for: ProgressionStep(4), sevenths: false)
+        XCTAssertTrue(ChordExplainer.function(of: d, in: g).hasPrefix("V：属和弦"))
+        let e7 = g.chord(for: .dom7(5), sevenths: true)
+        XCTAssertTrue(ChordExplainer.function(of: e7, in: g).contains("副属和弦"))
+        XCTAssertEqual(Chord(root: NoteName("B")!, quality: .halfDiminished7).formula, "1 ♭3 ♭5 ♭7")
+    }
+
+    /// 所有按法的每根弦都能找到对应的和弦音
+    func testEveryPlayedStringHasAChordTone() {
+        for quality in ChordQuality.allCases {
+            for pc in 0..<12 {
+                let root = MusicKey(tonicPitchClass: pc, mode: .major).tonic
+                let chord = Chord(root: root, quality: quality)
+                for v in GuitarChords.voicings(for: chord) {
+                    for d in v.details(for: chord) where d.fret != nil {
+                        XCTAssertNotNil(d.tone, "\(chord.name) \(v.tabString) \(d.stringNumber)弦")
+                    }
+                }
+            }
+        }
+    }
+
     func testOpenChordsPreferred() {
         let key = MusicKey(tonicPitchClass: 7, mode: .major)
         let tabs = key.diatonicChords(sevenths: false).map { GuitarChords.voicings(for: $0).first!.tabString }

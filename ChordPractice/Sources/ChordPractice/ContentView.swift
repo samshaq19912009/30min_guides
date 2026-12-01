@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 import ChordCore
 
 struct ContentView: View {
@@ -113,6 +114,7 @@ private struct ChordCard: View {
     @EnvironmentObject private var model: PracticeModel
     let index: Int
     let chord: Chord
+    @State private var showDetail = false
 
     private var isCurrent: Bool { model.isPlaying && model.currentIndex == index }
 
@@ -168,8 +170,17 @@ private struct ChordCard: View {
                 .strokeBorder(Color.secondary.opacity(0.25))
         )
         .contentShape(RoundedRectangle(cornerRadius: 14))
-        .onTapGesture { model.play(chordAt: index) }
-        .help("点击试听")
+        .onTapGesture {
+            model.play(chordAt: index)
+            showDetail = true
+        }
+        .help("点击试听并查看详解")
+        .popover(isPresented: $showDetail, arrowEdge: .bottom) {
+            ChordDetailView(chord: chord, key: model.key, voicings: model.voicings(at: index),
+                            choice: model.voicingChoice[index] ?? 0,
+                            onChoiceChange: { model.voicingChoice[index] = $0 })
+                .environmentObject(model)
+        }
         .animation(.easeOut(duration: 0.12), value: isCurrent)
     }
 }
@@ -249,23 +260,41 @@ private struct DiatonicRow: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 10) {
                     ForEach(Array(model.diatonicChords.enumerated()), id: \.offset) { _, chord in
-                        VStack(spacing: 4) {
-                            Text(chord.romanNumeral).font(.caption.monospaced()).foregroundStyle(Color.accentColor)
-                            Text(chord.name).font(.headline)
-                            if let v = GuitarChords.voicings(for: chord).first {
-                                ChordDiagramView(voicing: v, rootPitchClass: chord.root.pitchClass)
-                                    .frame(width: 84, height: 105)
-                            }
-                        }
-                        .padding(8)
-                        .background(RoundedRectangle(cornerRadius: 10)
-                            .fill(Color(nsColor: .controlBackgroundColor)))
-                        .contentShape(Rectangle())
-                        .onTapGesture { model.play(chord) }
-                        .help("点击试听 \(chord.quality.chineseName)")
+                        DiatonicTile(chord: chord)
                     }
                 }
             }
+        }
+    }
+}
+
+private struct DiatonicTile: View {
+    @EnvironmentObject private var model: PracticeModel
+    let chord: Chord
+    @State private var showDetail = false
+
+    var body: some View {
+        VStack(spacing: 4) {
+            Text(chord.romanNumeral).font(.caption.monospaced()).foregroundStyle(Color.accentColor)
+            Text(chord.name).font(.headline)
+            if let v = GuitarChords.voicings(for: chord).first {
+                ChordDiagramView(voicing: v, rootPitchClass: chord.root.pitchClass)
+                    .frame(width: 84, height: 105)
+            }
+        }
+        .padding(8)
+        .background(RoundedRectangle(cornerRadius: 10)
+            .fill(Color(nsColor: .controlBackgroundColor)))
+        .contentShape(Rectangle())
+        .onTapGesture {
+            model.play(chord)
+            showDetail = true
+        }
+        .help("点击试听并查看 \(chord.name) 的详解")
+        .popover(isPresented: $showDetail, arrowEdge: .top) {
+            ChordDetailView(chord: chord, key: model.key,
+                            voicings: GuitarChords.voicings(for: chord), choice: 0)
+                .environmentObject(model)
         }
     }
 }
