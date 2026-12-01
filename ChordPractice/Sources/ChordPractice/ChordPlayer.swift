@@ -1,0 +1,68 @@
+import AVFoundation
+import AudioToolbox
+
+/// 用系统自带的 General MIDI 音色播放吉他扫弦和节拍器
+final class ChordPlayer {
+    private let engine = AVAudioEngine()
+    private let guitar = AVAudioUnitSampler()
+    private let click = AVAudioUnitSampler()
+    private var ringing: [UInt8] = []
+    private var strumID = 0
+
+    /// macOS 自带的 GM 音色库
+    private static let soundBank = URL(fileURLWithPath:
+        "/System/Library/Components/CoreAudio.component/Contents/Resources/gs_instruments.dls")
+
+    init() {
+        engine.attach(guitar)
+        engine.attach(click)
+        engine.connect(guitar, to: engine.mainMixerNode, format: nil)
+        engine.connect(click, to: engine.mainMixerNode, format: nil)
+        try? engine.start()
+
+        if FileManager.default.fileExists(atPath: Self.soundBank.path) {
+            // 25 = Acoustic Guitar (steel)
+            try? guitar.loadSoundBankInstrument(at: Self.soundBank, program: 25,
+                                                bankMSB: UInt8(kAUSampler_DefaultMelodicBankMSB),
+                                                bankLSB: UInt8(kAUSampler_DefaultBankLSB))
+            try? click.loadSoundBankInstrument(at: Self.soundBank, program: 0,
+                                               bankMSB: UInt8(kAUSampler_DefaultPercussionBankMSB),
+                                               bankLSB: UInt8(kAUSampler_DefaultBankLSB))
+        }
+    }
+
+    /// 从低音弦到高音弦依次扫弦
+    func strum(_ midiNotes: [Int], spacing: Double = 0.028) {
+        ensureRunning()
+        stopRinging()
+        strumID += 1
+        let id = strumID
+        let notes = midiNotes.map { UInt8(clamping: $0) }
+        ringing = notes
+        for (i, note) in notes.enumerated() {
+            DispatchQueue.main.asyncAfter(deadline: .now() + spacing * Double(i)) { [weak self] in
+                guard let self, self.strumID == id else { return }
+                self.guitar.startNote(note, withVelocity: i == 0 ? 100 : 85, onChannel: 0)
+            }
+        }
+    }
+
+    /// 节拍器：重拍用高音木鱼，弱拍用低音木鱼
+    func tick(accent: Bool) {
+        ensureRunning()
+        let note: UInt8 = accent ? 76 : 77
+        click.startNote(note, withVelocity: accent ? 120 : 80, onChannel: 9)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
+            self?.click.stopNote(note, onChannel: 9)
+        }
+    }
+
+    func stopRinging() {
+        for note in ringing { guitar.stopNote(note, onChannel: 0) }
+        ringing = []
+    }
+
+    private func ensureRunning() {
+        if !engine.isRunning { try? engine.start() }
+    }
+}
