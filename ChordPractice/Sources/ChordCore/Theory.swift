@@ -122,7 +122,7 @@ public struct MusicKey: Hashable, Sendable {
 
     /// 根据主音的音高类（0 = C ... 11 = B）创建，自动选用常用拼写
     public init(tonicPitchClass pc: Int, mode: KeyMode) {
-        let name = mode.tonicNames.compactMap { NoteName($0) }.first { $0.pitchClass == ((pc % 12) + 12) % 12 }!
+        let name = mode.tonicNames.compactMap { NoteName($0) }.first(where: { $0.pitchClass == ((pc % 12) + 12) % 12 })!
         self.init(tonic: name, mode: mode)
     }
 
