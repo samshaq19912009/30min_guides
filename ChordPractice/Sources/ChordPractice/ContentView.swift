@@ -121,9 +121,18 @@ private struct ChordCard: View {
         let choice = (model.voicingChoice[index] ?? 0) % max(options.count, 1)
 
         VStack(spacing: 6) {
-            Text(chord.romanNumeral)
-                .font(.headline.monospaced())
-                .foregroundStyle(isCurrent ? Color.white : Color.accentColor)
+            HStack(spacing: 4) {
+                Text(chord.romanNumeral)
+                    .font(.headline.monospaced())
+                if model.length(at: index) < 1 {
+                    Text("½")
+                        .font(.caption.bold())
+                        .padding(.horizontal, 4)
+                        .background(Capsule().strokeBorder())
+                        .help("半小节")
+                }
+            }
+            .foregroundStyle(isCurrent ? Color.white : Color.accentColor)
             Text(chord.name)
                 .font(.system(size: 26, weight: .bold, design: .rounded))
             Text(chord.notes.map(\.display).joined(separator: " "))
@@ -187,7 +196,8 @@ private struct PracticeBar: View {
                 Slider(value: $model.bpm, in: 40...200, step: 1).frame(width: 180)
             }
 
-            Stepper("每个和弦 \(model.beatsPerChord) 拍", value: $model.beatsPerChord, in: 1...8)
+            Stepper("每小节 \(model.beatsPerChord) 拍", value: $model.beatsPerChord, in: 1...8)
+                .help("每个和弦默认占一小节；标“½”的和弦只弹一半的拍数")
 
             Toggle("节拍器", isOn: $model.metronomeOn)
             Toggle("吉他声", isOn: $model.guitarSoundOn)
@@ -210,7 +220,7 @@ private struct NowPlaying: View {
         let next = chords[(model.currentIndex + 1) % chords.count]
         HStack(spacing: 14) {
             HStack(spacing: 5) {
-                ForEach(0..<model.beatsPerChord, id: \.self) { beat in
+                ForEach(0..<model.beats(at: model.currentIndex), id: \.self) { beat in
                     Circle()
                         .fill(beat == model.currentBeat ? Color.accentColor : Color.secondary.opacity(0.3))
                         .frame(width: beat == 0 ? 12 : 9, height: beat == 0 ? 12 : 9)

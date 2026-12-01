@@ -5,11 +5,24 @@ public struct ProgressionStep: Hashable, Sendable {
     public let degree: Int
     public let triadOverride: ChordQuality?
     public let seventhOverride: ChordQuality?
+    /// 占几个“和弦单位”：1 = 一整小节，0.5 = 半小节（一个小节里两个和弦）
+    public let length: Double
 
-    public init(_ degree: Int, triad: ChordQuality? = nil, seventh: ChordQuality? = nil) {
+    public init(_ degree: Int, triad: ChordQuality? = nil, seventh: ChordQuality? = nil, length: Double = 1) {
         self.degree = degree
         self.triadOverride = triad
         self.seventhOverride = seventh
+        self.length = length
+    }
+
+    /// 属七和弦（布鲁斯里所有主要和弦都用属七）
+    public static func dom7(_ degree: Int, length: Double = 1) -> ProgressionStep {
+        ProgressionStep(degree, triad: .dominant7, seventh: .dominant7, length: length)
+    }
+
+    /// 小七和弦
+    public static func min7(_ degree: Int, length: Double = 1) -> ProgressionStep {
+        ProgressionStep(degree, triad: .minor7, seventh: .minor7, length: length)
     }
 
     /// 和声小调的 V 级（大三 / 属七）
@@ -59,11 +72,28 @@ public struct ProgressionTemplate: Identifiable, Hashable, Sendable {
               steps: s(1, 4, 0, 0), forcesSevenths: true),
         .init(id: "royal", name: "王道 IV–V–iii–vi",
               detail: "日系流行常用的“王道进行”，情绪推进感强。", mode: .major, steps: s(3, 4, 2, 5)),
-        .init(id: "blues", name: "12小节布鲁斯",
-              detail: "I–I–I–I–IV–IV–I–I–V–IV–I–V，全部用属七和弦。", mode: .major,
-              steps: [0, 0, 0, 0, 3, 3, 0, 0, 4, 3, 0, 4].map {
-                  ProgressionStep($0, triad: .dominant7, seventh: .dominant7)
-              }),
+        .init(id: "blues", name: "布鲁斯 · 12小节（标准）",
+              detail: "I7–I7–I7–I7 | IV7–IV7–I7–I7 | V7–IV7–I7–V7。建议每个和弦 4 拍，正好 12 小节一轮。",
+              mode: .major, steps: [0, 0, 0, 0, 3, 3, 0, 0, 4, 3, 0, 4].map { ProgressionStep.dom7($0) },
+              forcesSevenths: true),
+        .init(id: "blues-quick", name: "布鲁斯 · Quick Change",
+              detail: "第 2 小节先去 IV7 再回来：I7–IV7–I7–I7 | IV7–IV7–I7–I7 | V7–IV7–I7–V7。实际演奏里最常见。",
+              mode: .major, steps: [0, 3, 0, 0, 3, 3, 0, 0, 4, 3, 0, 4].map { ProgressionStep.dom7($0) },
+              forcesSevenths: true),
+        .init(id: "blues-8", name: "布鲁斯 · 8小节",
+              detail: "I7–V7–IV7–IV7 | I7–V7–I7–V7。更短更紧凑，慢布鲁斯常用（如 Key to the Highway 一类）。",
+              mode: .major, steps: [0, 4, 3, 3, 0, 4, 0, 4].map { ProgressionStep.dom7($0) },
+              forcesSevenths: true),
+        .init(id: "blues-jazz", name: "布鲁斯 · 爵士",
+              detail: "I7 | IV7 | I7 | v7 I7 | IV7 | IV7 | I7 | VI7 | ii7 | V7 | I7 VI7 | ii7 V7。第 4 小节用 ii–V 进入 IV，结尾是 I–VI–ii–V 回转；标“½”的和弦只占半小节。",
+              mode: .major,
+              steps: [
+                  .dom7(0), .dom7(3), .dom7(0), .min7(4, length: 0.5), .dom7(0, length: 0.5),
+                  .dom7(3), .dom7(3), .dom7(0), .dom7(5),
+                  .min7(1), .dom7(4), .dom7(0, length: 0.5), .dom7(5, length: 0.5),
+                  .min7(1, length: 0.5), .dom7(4, length: 0.5),
+              ],
+              forcesSevenths: true),
     ]
 
     static let minorTemplates: [ProgressionTemplate] = [
@@ -87,6 +117,12 @@ public struct ProgressionTemplate: Identifiable, Hashable, Sendable {
               detail: "沿着五度圈下行，很多经典老歌都用这个。", mode: .minor,
               steps: [ProgressionStep(0), ProgressionStep(3), ProgressionStep(6), ProgressionStep(2),
                       ProgressionStep(5), ProgressionStep(1), .harmonicV, ProgressionStep(0)]),
+        .init(id: "minor-blues", name: "布鲁斯 · 小调12小节",
+              detail: "i7–i7–i7–i7 | iv7–iv7–i7–i7 | ♭VI7–V7–i7–V7。比大调布鲁斯更暗、更忧郁（如 The Thrill Is Gone 一类）。",
+              mode: .minor,
+              steps: [.min7(0), .min7(0), .min7(0), .min7(0), .min7(3), .min7(3), .min7(0), .min7(0),
+                      .dom7(5), .dom7(4), .min7(0), .dom7(4)],
+              forcesSevenths: true),
     ]
 }
 

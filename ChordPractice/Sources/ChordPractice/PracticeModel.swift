@@ -53,6 +53,16 @@ final class PracticeModel: ObservableObject {
         return template?.detail ?? ""
     }
 
+    /// 第 index 个和弦实际弹几拍（半小节的和弦弹一半）
+    func beats(at index: Int) -> Int {
+        guard steps.indices.contains(index) else { return beatsPerChord }
+        return max(1, Int((Double(beatsPerChord) * steps[index].length).rounded()))
+    }
+
+    func length(at index: Int) -> Double {
+        steps.indices.contains(index) ? steps[index].length : 1
+    }
+
     func voicings(at index: Int) -> [GuitarVoicing] {
         let all = chords
         guard all.indices.contains(index) else { return [] }
@@ -126,7 +136,7 @@ final class PracticeModel: ObservableObject {
     private func advance() {
         guard isPlaying else { return }
         currentBeat += 1
-        if currentBeat >= beatsPerChord {
+        if currentBeat >= beats(at: currentIndex) {
             currentBeat = 0
             currentIndex = (currentIndex + 1) % max(steps.count, 1)
         }

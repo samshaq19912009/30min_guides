@@ -51,6 +51,51 @@ final class ChordCoreTests: XCTestCase {
         }
     }
 
+    func testBluesTemplates() {
+        func chords(_ id: String, _ mode: KeyMode, tonic: Int) -> (names: [String], bars: Double) {
+            let t = ProgressionTemplate.all(for: mode).first(where: { $0.id == id })!
+            let key = MusicKey(tonicPitchClass: tonic, mode: mode)
+            return (t.steps.map { key.chord(for: $0, sevenths: t.forcesSevenths).name },
+                    t.steps.reduce(0.0) { $0 + $1.length })
+        }
+        let standard = chords("blues", .major, tonic: 7)
+        XCTAssertEqual(standard.names, ["G7", "G7", "G7", "G7", "C7", "C7", "G7", "G7", "D7", "C7", "G7", "D7"])
+        let quick = chords("blues-quick", .major, tonic: 7)
+        XCTAssertEqual(quick.names[1], "C7")
+        XCTAssertEqual(quick.bars, 12)
+        XCTAssertEqual(chords("blues-8", .major, tonic: 7).bars, 8)
+        let jazz = chords("blues-jazz", .major, tonic: 7)
+        XCTAssertEqual(jazz.bars, 12)
+        XCTAssertEqual(jazz.names, ["G7", "C7", "G7", "Dm7", "G7", "C7", "C7", "G7", "E7",
+                                    "Am7", "D7", "G7", "E7", "Am7", "D7"])
+        let minor = chords("minor-blues", .minor, tonic: 9)
+        XCTAssertEqual(minor.bars, 12)
+        XCTAssertEqual(minor.names, ["Am7", "Am7", "Am7", "Am7", "Dm7", "Dm7", "Am7", "Am7",
+                                     "F7", "E7", "Am7", "E7"])
+    }
+
+    /// 所有模板里的和弦（包括调外的 VI7、v7 等）在 12 个调里都有正确的按法
+    func testAllTemplateChordsHaveVoicings() {
+        for mode in KeyMode.allCases {
+            for template in ProgressionTemplate.all(for: mode) {
+                for pc in 0..<12 {
+                    let key = MusicKey(tonicPitchClass: pc, mode: mode)
+                    for sevenths in [false, true] {
+                        for step in template.steps {
+                            let chord = key.chord(for: step, sevenths: sevenths || template.forcesSevenths)
+                            let voicings = GuitarChords.voicings(for: chord)
+                            XCTAssertFalse(voicings.isEmpty, "\(template.id) \(chord.name)")
+                            for v in voicings {
+                                XCTAssertTrue(Set(v.pitchClasses).isSubset(of: chord.pitchClasses),
+                                              "\(template.id) \(chord.name) \(v.tabString)")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     func testOpenChordsPreferred() {
         let key = MusicKey(tonicPitchClass: 7, mode: .major)
         let tabs = key.diatonicChords(sevenths: false).map { GuitarChords.voicings(for: $0).first!.tabString }
