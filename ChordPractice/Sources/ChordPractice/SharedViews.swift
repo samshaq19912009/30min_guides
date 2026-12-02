@@ -84,7 +84,7 @@ struct SequenceStrip: View {
                 .padding(.vertical, 4)
             }
             .onChange(of: current) { index in
-                if let index { withAnimation(.linear(duration: 0.1)) { proxy.scrollTo(index, anchor: .center) } }
+                if let index { proxy.scrollTo(index, anchor: .center) }
             }
         }
     }

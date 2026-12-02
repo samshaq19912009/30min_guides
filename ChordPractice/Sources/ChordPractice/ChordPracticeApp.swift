@@ -21,9 +21,10 @@ struct ChordPracticeApp: App {
                 .environmentObject(cagedModel)
                 .environmentObject(soundLibrary)
                 .task { soundLibrary.start() }
-                .frame(minWidth: 1180, minHeight: 720)
         }
-        .windowResizability(.contentMinSize)
+        // 窗口大小不跟着内容变（避免布局死循环）；最小尺寸在 AppDelegate 里直接设给窗口
+        .windowResizability(.automatic)
+        .defaultSize(width: 1360, height: 880)
         .commands {
             CommandMenu("练习") {
                 Button(isPlaying ? "停止" : "开始练习") { togglePlay() }
@@ -64,6 +65,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
+        DispatchQueue.main.async {
+            for window in NSApp.windows { window.minSize = NSSize(width: 1100, height: 700) }
+        }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }

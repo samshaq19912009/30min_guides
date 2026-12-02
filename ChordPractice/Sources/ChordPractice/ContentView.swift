@@ -117,7 +117,7 @@ private struct ProgressionStrip: View {
                     .padding(.vertical, 4)
                 }
                 .onChange(of: model.currentIndex) { index in
-                    withAnimation { proxy.scrollTo(index, anchor: .center) }
+                    proxy.scrollTo(index, anchor: .center)
                 }
             }
         }
@@ -200,7 +200,6 @@ private struct ChordCard: View {
                             onChoiceChange: { model.voicingChoice[index] = $0 })
                 .environmentObject(model)
         }
-        .animation(.easeOut(duration: 0.12), value: isCurrent)
     }
 }
 

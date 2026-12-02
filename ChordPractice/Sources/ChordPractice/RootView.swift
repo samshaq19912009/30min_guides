@@ -56,38 +56,15 @@ struct RootView: View {
     @EnvironmentObject private var cagedModel: CagedModel
 
     var body: some View {
-        NavigationSplitView {
-            List(selection: Binding<AppSection?>(
-                get: { appState.section },
-                set: { newValue in
-                    // 等这次点击处理完再切换页面，不在表格的鼠标事件和布局过程中途换掉整个右侧内容
-                    guard let s = newValue, s != appState.section else { return }
-                    DispatchQueue.main.async { appState.section = s }
-                }
-            )) {
-                Section("练习") {
-                    ForEach(AppSection.allCases) { section in
-                        VStack(alignment: .leading, spacing: 2) {
-                            Label(section.title, systemImage: section.icon)
-                            Text(section.subtitle)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .padding(.leading, 26)
-                        }
-                        .padding(.vertical, 2)
-                        .tag(section)
-                    }
-                }
-            }
-            .safeAreaInset(edge: .bottom) { SoundPicker() }
-            .navigationSplitViewColumnWidth(min: 210, ideal: 230)
-        } detail: {
-            switch appState.section {
-            case .chords: ContentView()
-            case .strumming: StrumView()
-            case .pentatonic: ScalePracticeView()
-            case .caged: CagedView()
-            }
+        // 不用 NavigationSplitView / List：它们底层是 AppKit 的分栏视图和表格，
+        // 在某些窗口尺寸下点击切换会触发布局约束死循环导致崩溃。这里用纯 SwiftUI 布局。
+        HStack(spacing: 0) {
+            sidebar
+                .frame(width: 230)
+                .background(Color(nsColor: .underPageBackgroundColor).opacity(0.5))
+            Divider()
+            detail
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .navigationTitle(appState.section.title)
         .onChange(of: appState.section) { _ in
@@ -97,5 +74,66 @@ struct RootView: View {
             if strumModel.isPlaying { strumModel.stop() }
             if cagedModel.isPlaying { cagedModel.stop() }
         }
+    }
+
+    @ViewBuilder
+    private var detail: some View {
+        switch appState.section {
+        case .chords: ContentView()
+        case .strumming: StrumView()
+        case .pentatonic: ScalePracticeView()
+        case .caged: CagedView()
+        }
+    }
+
+    private var sidebar: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("练习")
+                .font(.caption.bold())
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 12)
+                .padding(.top, 14)
+                .padding(.bottom, 2)
+            ForEach(AppSection.allCases) { section in
+                SidebarRow(section: section, isSelected: section == appState.section) {
+                    appState.section = section
+                }
+            }
+            Spacer(minLength: 0)
+            SoundPicker()
+        }
+        .padding(.horizontal, 8)
+    }
+}
+
+private struct SidebarRow: View {
+    let section: AppSection
+    let isSelected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(alignment: .top, spacing: 8) {
+                Image(systemName: section.icon)
+                    .frame(width: 20)
+                    .foregroundStyle(isSelected ? Color.white : Color.accentColor)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(section.title)
+                        .font(.body.weight(isSelected ? .semibold : .regular))
+                    Text(section.subtitle)
+                        .font(.caption)
+                        .foregroundStyle(isSelected ? Color.white.opacity(0.85) : Color.secondary)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 0)
+            }
+            .foregroundStyle(isSelected ? Color.white : Color.primary)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 7).fill(isSelected ? Color.accentColor : Color.clear))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }
