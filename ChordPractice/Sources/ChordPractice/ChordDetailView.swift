@@ -98,6 +98,9 @@ struct ChordDetailView: View {
                 Text("按法").font(.headline)
                 Text(voicing.label).foregroundStyle(.secondary)
                 Text(voicing.tabString).font(.callout.monospaced()).foregroundStyle(.secondary)
+                if let fingering = voicing.fingerString {
+                    Text("指法 \(fingering)").font(.callout.monospaced()).foregroundStyle(.secondary)
+                }
                 Spacer()
                 if voicings.count > 1 {
                     Button("上一种") { select(choice + voicings.count - 1) }
@@ -121,6 +124,11 @@ struct ChordDetailView: View {
                             Text(d.sentence)
                                 .font(.callout)
                                 .foregroundStyle(d.fret == nil ? Color.secondary : Color.primary)
+                            if let finger = d.fingerName {
+                                Text("· \(finger)")
+                                    .font(.callout)
+                                    .foregroundStyle(.secondary)
+                            }
                         }
                     }
                 }

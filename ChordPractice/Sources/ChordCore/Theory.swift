@@ -147,7 +147,9 @@ public struct MusicKey: Hashable, Sendable {
         } else {
             quality = step.triadOverride ?? diatonicQuality(degree: step.degree, sevenths: false)
         }
-        return Chord(root: scaleNote(step.degree), quality: quality, degree: step.degree)
+        let natural = scaleNote(step.degree)
+        let root = NoteName(letter: natural.letter, accidental: natural.accidental + step.alteration)
+        return Chord(root: root, quality: quality, degree: step.degree, alteration: step.alteration)
     }
 
     public func diatonicChords(sevenths: Bool) -> [Chord] {
@@ -205,11 +207,14 @@ public struct Chord: Hashable, Sendable {
     public let quality: ChordQuality
     /// 在调内的级数（0 = I 级），用于显示罗马数字
     public let degree: Int?
+    /// 相对调内音的升降：-1 = ♭（例如 ♭II7、♭III7），+1 = ♯
+    public let alteration: Int
 
-    public init(root: NoteName, quality: ChordQuality, degree: Int? = nil) {
+    public init(root: NoteName, quality: ChordQuality, degree: Int? = nil, alteration: Int = 0) {
         self.root = root
         self.quality = quality
         self.degree = degree
+        self.alteration = alteration
     }
 
     public var name: String { root.display + quality.suffix }
@@ -224,7 +229,8 @@ public struct Chord: Hashable, Sendable {
     public var romanNumeral: String {
         guard let degree else { return "" }
         let numerals = ["I", "II", "III", "IV", "V", "VI", "VII"]
-        let base = quality.isMajorFamily ? numerals[degree] : numerals[degree].lowercased()
+        let prefix = alteration < 0 ? "♭" : (alteration > 0 ? "♯" : "")
+        let base = prefix + (quality.isMajorFamily ? numerals[degree] : numerals[degree].lowercased())
         switch quality {
         case .major, .minor: return base
         case .diminished: return base + "°"

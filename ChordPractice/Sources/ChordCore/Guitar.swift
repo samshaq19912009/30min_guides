@@ -9,25 +9,45 @@ public struct GuitarVoicing: Hashable, Sendable {
     }
 
     public let frets: [Int?]
+    /// 每根弦用哪根手指：1 食指、2 中指、3 无名指、4 小指；0 = 空弦；nil = 不弹
+    public let fingers: [Int?]?
     public let barre: Barre?
     public let label: String
 
-    public init(frets: [Int?], barre: Barre? = nil, label: String) {
+    public init(frets: [Int?], fingers: [Int?]? = nil, label: String) {
         precondition(frets.count == 6)
         self.frets = frets
-        self.barre = barre
+        self.fingers = fingers
         self.label = label
+        self.barre = Self.findBarre(frets: frets, fingers: fingers)
+    }
+
+    /// 食指同时按住同一品的两根以上的弦，就是横按
+    static func findBarre(frets: [Int?], fingers: [Int?]?) -> Barre? {
+        guard let fingers else { return nil }
+        let indexFinger = frets.indices.filter { fingers[$0] == 1 }
+        guard indexFinger.count >= 2,
+              let fret = frets[indexFinger[0]], fret > 0,
+              indexFinger.allSatisfy({ frets[$0] == fret }) else { return nil }
+        return Barre(fret: fret, fromString: indexFinger.first!, toString: indexFinger.last!)
     }
 
     /// 空弦音高（标准调弦 EADGBE）
     public static let openStringMIDI = [40, 45, 50, 55, 59, 64]
     public static let stringNames = ["E", "A", "D", "G", "B", "E"]
+    public static let fingerNames = [1: "食指", 2: "中指", 3: "无名指", 4: "小指"]
 
     public var midiNotes: [Int] {
         zip(frets, Self.openStringMIDI).compactMap { fret, open in fret.map { open + $0 } }
     }
 
     public var pitchClasses: [Int] { midiNotes.map { $0 % 12 } }
+
+    /// 用到空弦吗
+    public var usesOpenStrings: Bool { frets.contains(0) }
+
+    /// 把位：按弦的最低品（全空弦时为 0）
+    public var position: Int { frets.compactMap { $0 }.filter { $0 > 0 }.min() ?? 0 }
 
     /// 指板图从第几品开始画（1 表示画出琴枕）
     public var baseFret: Int {
@@ -43,28 +63,79 @@ public struct GuitarVoicing: Hashable, Sendable {
             return fret > 9 ? "(\(fret))" : String(fret)
         }.joined()
     }
+
+    /// 和教材一样，只写按弦的手指，例如 "1 3 1 2 1 1"
+    public var fingerString: String? {
+        guard let fingers else { return nil }
+        let used = fingers.compactMap { $0 }.filter { $0 > 0 }
+        return used.isEmpty ? nil : used.map(String.init).joined(separator: " ")
+    }
+}
+
+/// 按法风格
+public enum VoicingStyle: String, CaseIterable, Identifiable, Sendable {
+    /// 只用可移动的封闭指型（不碰空弦），换调只要整体平移
+    case movable
+    /// 优先用开放和弦
+    case open
+
+    public var id: String { rawValue }
+    public var displayName: String { self == .movable ? "可移动（横按）" : "开放和弦优先" }
 }
 
 public enum GuitarChords {
-    /// 返回所有可用的按法，第一个是推荐按法（优先开放和弦，其次位置最低的横按）
-    public static func voicings(for chord: Chord) -> [GuitarVoicing] {
+    /// 返回所有可用的按法。开放和弦风格下第一个是开放和弦；可移动风格下按把位从低到高排列，且都不用空弦
+    public static func voicings(for chord: Chord, style: VoicingStyle = .open) -> [GuitarVoicing] {
         let pc = chord.root.pitchClass
         var result: [GuitarVoicing] = []
-        if let open = openShapes[Key(pc: pc, quality: chord.quality)] {
-            result.append(GuitarVoicing(frets: parse(open), label: "开放和弦"))
+        if style == .open, let open = openShapes[Key(pc: pc, quality: chord.quality)] {
+            result.append(GuitarVoicing(frets: parse(open.tab), fingers: parse(open.fingers), label: "开放和弦"))
         }
         var movable: [GuitarVoicing] = []
-        if let shape = eShapes[chord.quality] {
-            movable.append(contentsOf: place(shape, rootString: 0, pc: pc, label: "6弦根音"))
+        for shape in shapes[chord.quality] ?? [] {
+            movable.append(contentsOf: place(shape, pc: pc, style: style))
         }
-        if let shape = aShapes[chord.quality] {
-            movable.append(contentsOf: place(shape, rootString: 1, pc: pc, label: "5弦根音"))
-        }
-        movable.sort { ($0.frets.compactMap { $0 }.max() ?? 0) < ($1.frets.compactMap { $0 }.max() ?? 0) }
+        movable.sort { ($0.position, $0.frets.compactMap { $0 }.max() ?? 0) < ($1.position, $1.frets.compactMap { $0 }.max() ?? 0) }
         for v in movable where !result.contains(where: { $0.frets == v.frets }) {
             result.append(v)
         }
         return result
+    }
+
+    /// 推荐按法：开放和弦风格取第一个；可移动风格取最靠近 `near` 品的
+    public static func preferredVoicing(for chord: Chord, style: VoicingStyle, near: Int = 5) -> GuitarVoicing? {
+        let options = voicings(for: chord, style: style)
+        guard style == .movable else { return options.first }
+        return closest(in: options, to: near)
+    }
+
+    /// 给一串和弦挑按法：每个和弦尽量靠近上一个和弦的把位（教材里“箭头都指向同一品”）。
+    /// `overrides[i]` 是用户手动选的按法下标。
+    public static func voiceLead(_ chords: [Chord], style: VoicingStyle, overrides: [Int: Int] = [:],
+                                 startNear: Int = 5) -> [(options: [GuitarVoicing], chosen: Int)] {
+        var result: [(options: [GuitarVoicing], chosen: Int)] = []
+        var previous: GuitarVoicing?
+        for (i, chord) in chords.enumerated() {
+            let options = voicings(for: chord, style: style)
+            var chosen = 0
+            if let o = overrides[i], !options.isEmpty {
+                chosen = o % options.count
+            } else if style == .movable, !options.isEmpty {
+                let target = previous?.position ?? startNear
+                let best = closest(in: options, to: target)!
+                chosen = options.firstIndex(of: best) ?? 0
+            }
+            result.append((options, chosen))
+            if !options.isEmpty { previous = options[chosen] }
+        }
+        return result
+    }
+
+    static func closest(in options: [GuitarVoicing], to fret: Int) -> GuitarVoicing? {
+        options.min { a, b in
+            let da = abs(a.position - fret), db = abs(b.position - fret)
+            return da != db ? da < db : a.position < b.position
+        }
     }
 
     // MARK: 数据
@@ -74,73 +145,99 @@ public enum GuitarChords {
         let quality: ChordQuality
     }
 
-    /// 常用开放和弦（6 弦 → 1 弦）
-    static let openShapes: [Key: String] = [
-        Key(pc: 0, quality: .major): "x32010",
-        Key(pc: 0, quality: .major7): "x32000",
-        Key(pc: 0, quality: .dominant7): "x32310",
-        Key(pc: 2, quality: .major): "xx0232",
-        Key(pc: 2, quality: .minor): "xx0231",
-        Key(pc: 2, quality: .dominant7): "xx0212",
-        Key(pc: 2, quality: .major7): "xx0222",
-        Key(pc: 2, quality: .minor7): "xx0211",
-        Key(pc: 4, quality: .major): "022100",
-        Key(pc: 4, quality: .minor): "022000",
-        Key(pc: 4, quality: .dominant7): "020100",
-        Key(pc: 4, quality: .major7): "021100",
-        Key(pc: 4, quality: .minor7): "020000",
-        Key(pc: 5, quality: .major7): "xx3210",
-        Key(pc: 7, quality: .major): "320003",
-        Key(pc: 7, quality: .dominant7): "320001",
-        Key(pc: 7, quality: .major7): "320002",
-        Key(pc: 9, quality: .major): "x02220",
-        Key(pc: 9, quality: .minor): "x02210",
-        Key(pc: 9, quality: .dominant7): "x02020",
-        Key(pc: 9, quality: .major7): "x02120",
-        Key(pc: 9, quality: .minor7): "x02010",
-        Key(pc: 11, quality: .dominant7): "x21202",
+    /// 常用开放和弦（6 弦 → 1 弦）及指法
+    static let openShapes: [Key: (tab: String, fingers: String)] = [
+        Key(pc: 0, quality: .major): ("x32010", "x32010"),
+        Key(pc: 0, quality: .major7): ("x32000", "x32000"),
+        Key(pc: 0, quality: .dominant7): ("x32310", "x32410"),
+        Key(pc: 2, quality: .major): ("xx0232", "xx0132"),
+        Key(pc: 2, quality: .minor): ("xx0231", "xx0231"),
+        Key(pc: 2, quality: .dominant7): ("xx0212", "xx0213"),
+        Key(pc: 2, quality: .major7): ("xx0222", "xx0123"),
+        Key(pc: 2, quality: .minor7): ("xx0211", "xx0211"),
+        Key(pc: 4, quality: .major): ("022100", "023100"),
+        Key(pc: 4, quality: .minor): ("022000", "023000"),
+        Key(pc: 4, quality: .dominant7): ("020100", "020100"),
+        Key(pc: 4, quality: .major7): ("021100", "031200"),
+        Key(pc: 4, quality: .minor7): ("020000", "020000"),
+        Key(pc: 5, quality: .major7): ("xx3210", "xx3210"),
+        Key(pc: 7, quality: .major): ("320003", "210003"),
+        Key(pc: 7, quality: .dominant7): ("320001", "320001"),
+        Key(pc: 7, quality: .major7): ("320002", "320001"),
+        Key(pc: 9, quality: .major): ("x02220", "x01230"),
+        Key(pc: 9, quality: .minor): ("x02210", "x02310"),
+        Key(pc: 9, quality: .dominant7): ("x02020", "x02030"),
+        Key(pc: 9, quality: .major7): ("x02120", "x02130"),
+        Key(pc: 9, quality: .minor7): ("x02010", "x02010"),
+        Key(pc: 11, quality: .dominant7): ("x21202", "x21304"),
     ]
 
-    /// 6 弦根音的可移动指型（相对根音品位的偏移）
-    static let eShapes: [ChordQuality: [Int?]] = [
-        .major: [0, 2, 2, 1, 0, 0],
-        .minor: [0, 2, 2, 0, 0, 0],
-        .dominant7: [0, 2, 0, 1, 0, 0],
-        .major7: [0, nil, 1, 1, 0, nil],
-        .minor7: [0, 2, 0, 0, 0, 0],
-        .halfDiminished7: [0, nil, 0, 0, -1, nil],
-    ]
+    /// 可移动指型：根音所在的弦、相对根音品位的偏移、指法
+    struct Shape {
+        let rootString: Int
+        let offsets: [Int?]
+        let fingers: [Int?]
+        let name: String
+    }
 
-    /// 5 弦根音的可移动指型
-    static let aShapes: [ChordQuality: [Int?]] = [
-        .major: [nil, 0, 2, 2, 2, 0],
-        .minor: [nil, 0, 2, 2, 1, 0],
-        .dominant7: [nil, 0, 2, 0, 2, 0],
-        .major7: [nil, 0, 2, 1, 2, 0],
-        .minor7: [nil, 0, 2, 0, 1, 0],
-        .halfDiminished7: [nil, 0, 1, 0, 1, nil],
-        .diminished: [nil, 0, 1, 2, 1, nil],
+    static let shapes: [ChordQuality: [Shape]] = [
+        .major: [
+            Shape(rootString: 0, offsets: [0, 2, 2, 1, 0, 0], fingers: [1, 3, 4, 2, 1, 1], name: "6弦根音"),
+            Shape(rootString: 1, offsets: [nil, 0, 2, 2, 2, 0], fingers: [nil, 1, 2, 3, 4, 1], name: "5弦根音"),
+        ],
+        .minor: [
+            Shape(rootString: 0, offsets: [0, 2, 2, 0, 0, 0], fingers: [1, 3, 4, 1, 1, 1], name: "6弦根音"),
+            Shape(rootString: 1, offsets: [nil, 0, 2, 2, 1, 0], fingers: [nil, 1, 3, 4, 2, 1], name: "5弦根音"),
+        ],
+        .dominant7: [
+            Shape(rootString: 0, offsets: [0, 2, 0, 1, 0, 0], fingers: [1, 3, 1, 2, 1, 1], name: "6弦根音"),
+            Shape(rootString: 1, offsets: [nil, 0, 2, 0, 2, 0], fingers: [nil, 1, 3, 1, 4, 1], name: "5弦根音"),
+            // 教材里的 “V7 type 2”：x 3 2 4 1 x，不用横按
+            Shape(rootString: 1, offsets: [nil, 0, -1, 0, -2, nil], fingers: [nil, 3, 2, 4, 1, nil], name: "5弦根音 type 2"),
+        ],
+        .major7: [
+            Shape(rootString: 0, offsets: [0, nil, 1, 1, 0, nil], fingers: [2, nil, 3, 4, 1, nil], name: "6弦根音"),
+            Shape(rootString: 1, offsets: [nil, 0, 2, 1, 2, 0], fingers: [nil, 1, 3, 2, 4, 1], name: "5弦根音"),
+        ],
+        .minor7: [
+            Shape(rootString: 0, offsets: [0, 2, 0, 0, 0, 0], fingers: [1, 3, 1, 1, 1, 1], name: "6弦根音"),
+            Shape(rootString: 1, offsets: [nil, 0, 2, 0, 1, 0], fingers: [nil, 1, 3, 1, 2, 1], name: "5弦根音"),
+        ],
+        .halfDiminished7: [
+            Shape(rootString: 0, offsets: [0, nil, 0, 0, -1, nil], fingers: [2, nil, 3, 4, 1, nil], name: "6弦根音"),
+            Shape(rootString: 1, offsets: [nil, 0, 1, 0, 1, nil], fingers: [nil, 1, 3, 2, 4, nil], name: "5弦根音"),
+        ],
+        .diminished: [
+            Shape(rootString: 1, offsets: [nil, 0, 1, 2, 1, nil], fingers: [nil, 1, 2, 4, 3, nil], name: "5弦根音"),
+        ],
     ]
 
     static func parse(_ tab: String) -> [Int?] {
         tab.map { $0 == "x" ? nil : Int(String($0)) }
     }
 
-    /// 把可移动指型放到指板上（必要时上移 12 品）
-    static func place(_ shape: [Int?], rootString: Int, pc: Int, label: String) -> [GuitarVoicing] {
-        let openPC = GuitarVoicing.openStringMIDI[rootString] % 12
-        var root = ((pc - openPC) % 12 + 12) % 12
-        let minOffset = shape.compactMap { $0 }.min() ?? 0
-        if root + minOffset < 0 { root += 12 }
-        // 太高的把位不推荐
-        guard root + (shape.compactMap { $0 }.max() ?? 0) <= 15 else { return [] }
+    /// 把可移动指型放到指板上。可移动风格下不允许空弦，所以 0 品的位置会移到 12 品
+    static func place(_ shape: Shape, pc: Int, style: VoicingStyle) -> [GuitarVoicing] {
+        let openPC = GuitarVoicing.openStringMIDI[shape.rootString] % 12
+        let base = ((pc - openPC) % 12 + 12) % 12
+        let played = shape.offsets.compactMap { $0 }
+        let lowest = played.min() ?? 0, highest = played.max() ?? 0
 
-        let frets = shape.map { $0.map { root + $0 } }
-        var barre: GuitarVoicing.Barre?
-        if root > 0, shape[rootString] == 0, shape[5] == 0,
-           shape.filter({ $0 == 0 }).count >= 3 {
-            barre = .init(fret: root, fromString: rootString, toString: 5)
+        var result: [GuitarVoicing] = []
+        for root in [base, base + 12] {
+            guard root + lowest >= 0, root + highest <= 15 else { continue }
+            let frets = shape.offsets.map { $0.map { root + $0 } }
+            let hasOpen = frets.contains(0)
+            if style == .movable && hasOpen { continue }
+            // 开放和弦风格只要一个位置（低的那个）
+            if style == .open && !result.isEmpty { break }
+            let fingers: [Int?] = zip(shape.fingers, frets).map { finger, fret in
+                guard let fret else { return nil }
+                return fret == 0 ? 0 : finger
+            }
+            let label = hasOpen ? "开放和弦" : "\(shape.name) · \(root)品"
+            result.append(GuitarVoicing(frets: frets, fingers: fingers, label: label))
         }
-        return [GuitarVoicing(frets: frets, barre: barre, label: root == 0 ? "开放和弦" : "\(label) · \(root)品")]
+        return result
     }
 }

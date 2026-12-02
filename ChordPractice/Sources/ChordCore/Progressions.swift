@@ -7,17 +7,21 @@ public struct ProgressionStep: Hashable, Sendable {
     public let seventhOverride: ChordQuality?
     /// 占几个“和弦单位”：1 = 一整小节，0.5 = 半小节（一个小节里两个和弦）
     public let length: Double
+    /// 根音相对调内音的升降：-1 = ♭（♭II、♭III 这类调外和弦）
+    public let alteration: Int
 
-    public init(_ degree: Int, triad: ChordQuality? = nil, seventh: ChordQuality? = nil, length: Double = 1) {
+    public init(_ degree: Int, triad: ChordQuality? = nil, seventh: ChordQuality? = nil,
+                length: Double = 1, alteration: Int = 0) {
         self.degree = degree
         self.triadOverride = triad
         self.seventhOverride = seventh
         self.length = length
+        self.alteration = alteration
     }
 
     /// 属七和弦（布鲁斯里所有主要和弦都用属七）
-    public static func dom7(_ degree: Int, length: Double = 1) -> ProgressionStep {
-        ProgressionStep(degree, triad: .dominant7, seventh: .dominant7, length: length)
+    public static func dom7(_ degree: Int, length: Double = 1, alteration: Int = 0) -> ProgressionStep {
+        ProgressionStep(degree, triad: .dominant7, seventh: .dominant7, length: length, alteration: alteration)
     }
 
     /// 小七和弦
@@ -93,6 +97,27 @@ public struct ProgressionTemplate: Identifiable, Hashable, Sendable {
                   .min7(1), .dom7(4), .dom7(0, length: 0.5), .dom7(5, length: 0.5),
                   .min7(1, length: 0.5), .dom7(4, length: 0.5),
               ],
+              forcesSevenths: true),
+        .init(id: "turn-1", name: "Turnaround · I7–IV7 | I7–V7",
+              detail: "12小节布鲁斯最后两小节的回转：每个和弦半小节。用可移动指型时 I7（6弦根音）和 IV7（5弦根音）在同一品。",
+              mode: .major,
+              steps: [.dom7(0, length: 0.5), .dom7(3, length: 0.5), .dom7(0, length: 0.5), .dom7(4, length: 0.5)],
+              forcesSevenths: true),
+        .init(id: "turn-2", name: "Turnaround · I7–vi7 | ii7–V7",
+              detail: "把回转换成 I–vi–ii–V，带一点爵士味。小写罗马数字是小七和弦。",
+              mode: .major,
+              steps: [.dom7(0, length: 0.5), .min7(5, length: 0.5), .min7(1, length: 0.5), .dom7(4, length: 0.5)],
+              forcesSevenths: true),
+        .init(id: "turn-3", name: "Turnaround · I7–VI7 | II7–V7",
+              detail: "把 vi、ii 都换成属七（副属和弦），一路沿五度圈推向 V7，张力更强。",
+              mode: .major,
+              steps: [.dom7(0, length: 0.5), .dom7(5, length: 0.5), .dom7(1, length: 0.5), .dom7(4, length: 0.5)],
+              forcesSevenths: true),
+        .init(id: "turn-4", name: "Turnaround · I7–♭III7 | II7–♭II7",
+              detail: "半音下行的回转：♭III7 → II7 → ♭II7（三全音替代，代替 V7）→ 回到 I7。",
+              mode: .major,
+              steps: [.dom7(0, length: 0.5), .dom7(2, length: 0.5, alteration: -1),
+                      .dom7(1, length: 0.5), .dom7(1, length: 0.5, alteration: -1)],
               forcesSevenths: true),
     ]
 

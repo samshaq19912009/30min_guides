@@ -86,6 +86,11 @@ public struct StringDetail: Hashable, Sendable {
     public let fret: Int?
     public let tone: ChordTone?
     public let midi: Int?
+    /// 用哪根手指：1 食指 … 4 小指；0 / nil = 不用按
+    public let finger: Int?
+
+    /// 例如 "食指"
+    public var fingerName: String? { finger.flatMap { GuitarVoicing.fingerNames[$0] } }
 
     /// 例如 "6弦 第8品 → C（根音）"
     public var sentence: String {
@@ -104,7 +109,8 @@ extension GuitarVoicing {
                                 openString: Self.stringNames[index],
                                 fret: fret,
                                 tone: midi.flatMap { chord.tone(forPitchClass: $0 % 12) },
-                                midi: midi)
+                                midi: midi,
+                                finger: fingers?[index] ?? nil)
         }
     }
 }
@@ -118,11 +124,25 @@ public enum ChordExplainer {
         let roman = chord.romanNumeral
         let diatonic = key.diatonicQuality(degree: degree, sevenths: chord.quality.tones.count == 4)
 
+        // 根音升降过的调外和弦
+        if chord.alteration != 0 {
+            switch (key.mode, degree, chord.alteration) {
+            case (.major, 1, -1):
+                return "\(roman)：三全音替代（tritone sub）。和 V7 共用 3 音和 ♭7 音这两个关键音，可以代替 V7，并且根音半音下行解决到 I。"
+            case (.major, 2, -1):
+                return "\(roman)：半音经过和弦。从 I7 出发，经 ♭III7 → II7 一路半音下行，爵士和布鲁斯回转里很常见。"
+            default:
+                return "\(roman)：调外的变化和弦，用来增加色彩。"
+            }
+        }
+
         // 调外 / 特殊用法
         if chord.quality != diatonic {
             switch (key.mode, degree, chord.quality) {
             case (.major, 0, .dominant7), (.major, 3, .dominant7):
                 return "\(roman)：布鲁斯的做法——主和弦、下属和弦也用属七和弦，♭7 带出“蓝调”味道。"
+            case (.major, 1, .dominant7):
+                return "\(roman)：副属和弦（V7/V）。把 ii 级改成属七，强烈地推向 V 级。"
             case (.major, 5, .dominant7):
                 return "\(roman)：副属和弦（V7/ii）。把 vi 级改成属七，三音升高半音，强烈地推向下一个 ii 级。"
             case (.major, 4, .minor7):
@@ -163,6 +183,12 @@ public enum ChordExplainer {
         let details = voicing.details(for: chord)
         let played = details.filter { $0.fret != nil }
 
+        if let fingering = voicing.fingerString {
+            tips.append("指法（从低音弦到高音弦）：\(fingering)。1 = 食指，2 = 中指，3 = 无名指，4 = 小指。")
+        }
+        if !voicing.usesOpenStrings {
+            tips.append("这是可移动指型：不用空弦，整个手型平移到别的品位就能弹其他调的同类和弦。")
+        }
         if let barre = voicing.barre {
             tips.append("用食指在第\(barre.fret)品横按 \(6 - barre.fromString)弦到 \(6 - barre.toString)弦，其余手指按更高的品位。")
         }

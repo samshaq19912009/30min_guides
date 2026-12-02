@@ -15,6 +15,8 @@ final class PracticeModel: ObservableObject {
     @Published var templateID: String = "pop" { didSet { regenerate() } }
     @Published var useSevenths = false
     @Published var randomLength = 4 { didSet { if isRandom { regenerate() } } }
+    /// 按法风格：默认只用可移动指型（不用空弦）
+    @Published var voicingStyle: VoicingStyle = .movable { didSet { voicingChoice = [:] } }
 
     // MARK: 练习
     @Published var bpm: Double = 80 { didSet { if isPlaying { scheduleTimer() } } }
@@ -63,22 +65,37 @@ final class PracticeModel: ObservableObject {
         steps.indices.contains(index) ? steps[index].length : 1
     }
 
+    /// 整个进行的按法：每个和弦尽量靠近上一个和弦的把位
+    var voiceLeading: [(options: [GuitarVoicing], chosen: Int)] {
+        GuitarChords.voiceLead(chords, style: voicingStyle, overrides: voicingChoice)
+    }
+
     func voicings(at index: Int) -> [GuitarVoicing] {
-        let all = chords
-        guard all.indices.contains(index) else { return [] }
-        return GuitarChords.voicings(for: all[index])
+        let all = voiceLeading
+        return all.indices.contains(index) ? all[index].options : []
+    }
+
+    /// 第 index 个和弦当前用的是第几种按法
+    func choice(at index: Int) -> Int {
+        let all = voiceLeading
+        return all.indices.contains(index) ? all[index].chosen : 0
     }
 
     func voicing(at index: Int) -> GuitarVoicing? {
-        let options = voicings(at: index)
-        guard !options.isEmpty else { return nil }
-        return options[(voicingChoice[index] ?? 0) % options.count]
+        let all = voiceLeading
+        guard all.indices.contains(index), !all[index].options.isEmpty else { return nil }
+        return all[index].options[all[index].chosen]
+    }
+
+    /// 调内和弦一览等单个和弦用的推荐按法
+    func preferredVoicing(for chord: Chord) -> GuitarVoicing? {
+        GuitarChords.preferredVoicing(for: chord, style: voicingStyle)
     }
 
     func cycleVoicing(at index: Int) {
         let count = voicings(at: index).count
         guard count > 1 else { return }
-        voicingChoice[index] = ((voicingChoice[index] ?? 0) + 1) % count
+        voicingChoice[index] = (choice(at: index) + 1) % count
         if let v = voicing(at: index), guitarSoundOn { player.strum(v.midiNotes) }
     }
 
@@ -105,7 +122,7 @@ final class PracticeModel: ObservableObject {
     }
 
     func play(_ chord: Chord) {
-        guard let v = GuitarChords.voicings(for: chord).first else { return }
+        guard let v = preferredVoicing(for: chord) else { return }
         player.strum(v.midiNotes)
     }
 

@@ -91,6 +91,14 @@ private struct ProgressionStrip: View {
                     .font(.title3.monospaced())
                     .foregroundStyle(.secondary)
                     .textSelection(.enabled)
+                    .lineLimit(1)
+                Spacer()
+                Picker("按法", selection: $model.voicingStyle) {
+                    ForEach(VoicingStyle.allCases) { Text($0.displayName).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .frame(width: 260)
+                .help("可移动：只用横按 / 封闭指型，不用空弦，并自动挑离上一个和弦最近的把位")
             }
             ScrollViewReader { proxy in
                 ScrollView(.horizontal, showsIndicators: true) {
@@ -120,7 +128,7 @@ private struct ChordCard: View {
 
     var body: some View {
         let options = model.voicings(at: index)
-        let choice = (model.voicingChoice[index] ?? 0) % max(options.count, 1)
+        let choice = model.choice(at: index)
 
         VStack(spacing: 6) {
             HStack(spacing: 4) {
@@ -147,6 +155,11 @@ private struct ChordCard: View {
                     .frame(width: 120, height: 150)
                 Text(voicing.tabString)
                     .font(.caption.monospaced())
+                if let fingering = voicing.fingerString {
+                    Text("指法 \(fingering)")
+                        .font(.caption.monospaced())
+                        .foregroundStyle(isCurrent ? Color.white.opacity(0.85) : Color.secondary)
+                }
                 Button {
                     model.cycleVoicing(at: index)
                 } label: {
@@ -177,7 +190,7 @@ private struct ChordCard: View {
         .help("点击试听并查看详解")
         .popover(isPresented: $showDetail, arrowEdge: .bottom) {
             ChordDetailView(chord: chord, key: model.key, voicings: model.voicings(at: index),
-                            choice: model.voicingChoice[index] ?? 0,
+                            choice: model.choice(at: index),
                             onChoiceChange: { model.voicingChoice[index] = $0 })
                 .environmentObject(model)
         }
@@ -277,7 +290,7 @@ private struct DiatonicTile: View {
         VStack(spacing: 4) {
             Text(chord.romanNumeral).font(.caption.monospaced()).foregroundStyle(Color.accentColor)
             Text(chord.name).font(.headline)
-            if let v = GuitarChords.voicings(for: chord).first {
+            if let v = model.preferredVoicing(for: chord) {
                 ChordDiagramView(voicing: v, rootPitchClass: chord.root.pitchClass)
                     .frame(width: 84, height: 105)
             }
@@ -293,7 +306,10 @@ private struct DiatonicTile: View {
         .help("点击试听并查看 \(chord.name) 的详解")
         .popover(isPresented: $showDetail, arrowEdge: .top) {
             ChordDetailView(chord: chord, key: model.key,
-                            voicings: GuitarChords.voicings(for: chord), choice: 0)
+                            voicings: GuitarChords.voicings(for: chord, style: model.voicingStyle),
+                            choice: model.preferredVoicing(for: chord).flatMap {
+                                GuitarChords.voicings(for: chord, style: model.voicingStyle).firstIndex(of: $0)
+                            } ?? 0)
                 .environmentObject(model)
         }
     }

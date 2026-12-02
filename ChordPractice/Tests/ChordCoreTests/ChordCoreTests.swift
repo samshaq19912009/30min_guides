@@ -134,6 +134,64 @@ struct ChordCoreTests {
         }
     }
 
+    /// 可移动风格：所有和弦都有按法，不用空弦，指法和按弦一一对应
+    @Test func movableVoicingsAvoidOpenStrings() {
+        for quality in ChordQuality.allCases {
+            for pc in 0..<12 {
+                let root = MusicKey(tonicPitchClass: pc, mode: .major).tonic
+                let chord = Chord(root: root, quality: quality)
+                let voicings = GuitarChords.voicings(for: chord, style: .movable)
+                #expect(!voicings.isEmpty, "\(chord.name) 没有可移动按法")
+                for v in voicings {
+                    let tag = "\(chord.name) \(v.tabString)"
+                    #expect(!v.usesOpenStrings, "\(tag) 用了空弦")
+                    #expect(Set(v.pitchClasses).isSubset(of: chord.pitchClasses), "\(tag)")
+                    #expect(v.midiNotes.min()! % 12 == chord.root.pitchClass, "\(tag) 低音不是根音")
+                    let fingers = v.fingers ?? []
+                    for (fret, finger) in zip(v.frets, fingers) {
+                        #expect((fret == nil) == (finger == nil), "\(tag) 指法和按弦不对应")
+                        if let fret, let finger { #expect(fret > 0 && (1...4).contains(finger), "\(tag)") }
+                    }
+                    // 食指在最低的品
+                    let indexFrets = zip(v.frets, fingers).compactMap { $1 == 1 ? $0 : nil }
+                    if !indexFrets.isEmpty { #expect(indexFrets.allSatisfy { $0 == v.position }, "\(tag) 食指不在最低品") }
+                }
+            }
+        }
+    }
+
+    /// 和教材一样：G 调 12 小节布鲁斯的 I7 / IV7 / V7 都在同一个把位附近
+    @Test func movableBluesStaysInPosition() {
+        let g = MusicKey(tonicPitchClass: 7, mode: .major)
+        let t = ProgressionTemplate.all(for: .major).first(where: { $0.id == "blues" })!
+        let chords = t.steps.map { g.chord(for: $0, sevenths: true) }
+        let lead = GuitarChords.voiceLead(chords, style: .movable)
+        let chosen = lead.map { $0.options[$0.chosen] }
+        #expect(chosen[0].tabString == "353433")            // G7，6弦根音 3品
+        #expect(chosen[0].fingerString == "1 3 1 2 1 1")
+        #expect(chosen[4].tabString == "x35353")            // C7，5弦根音 3品
+        #expect(chosen[4].fingerString == "1 3 1 4 1")
+        #expect(chosen[8].tabString == "x5453x")            // D7，教材里的 V7 type 2
+        #expect(chosen[8].fingerString == "3 2 4 1")
+        let positions = chosen.map(\.position)
+        #expect(positions.max()! - positions.min()! <= 2)
+    }
+
+    @Test func bookTurnarounds() {
+        let g = MusicKey(tonicPitchClass: 7, mode: .major)
+        func names(_ id: String) -> [String] {
+            let t = ProgressionTemplate.all(for: .major).first(where: { $0.id == id })!
+            return t.steps.map { g.chord(for: $0, sevenths: true).name }
+        }
+        #expect(names("turn-1") == ["G7", "C7", "G7", "D7"])
+        #expect(names("turn-2") == ["G7", "Em7", "Am7", "D7"])
+        #expect(names("turn-3") == ["G7", "E7", "A7", "D7"])
+        #expect(names("turn-4") == ["G7", "B♭7", "A7", "A♭7"])
+        let t4 = ProgressionTemplate.all(for: .major).first(where: { $0.id == "turn-4" })!
+        #expect(t4.steps.map { g.chord(for: $0, sevenths: true).romanNumeral } == ["I7", "♭III7", "II7", "♭II7"])
+        #expect(ChordExplainer.function(of: g.chord(for: t4.steps[3], sevenths: true), in: g).contains("三全音替代"))
+    }
+
     @Test func openChordsPreferred() {
         let key = MusicKey(tonicPitchClass: 7, mode: .major)
         let tabs = key.diatonicChords(sevenths: false).map { GuitarChords.voicings(for: $0).first!.tabString }
