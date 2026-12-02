@@ -75,7 +75,8 @@ struct RootView: View {
                     }
                 }
             }
-            .navigationSplitViewColumnWidth(min: 190, ideal: 210)
+            .safeAreaInset(edge: .bottom) { SoundPicker() }
+            .navigationSplitViewColumnWidth(min: 210, ideal: 230)
         } detail: {
             switch appState.section {
             case .chords: ContentView()

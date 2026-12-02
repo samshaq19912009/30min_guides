@@ -1,7 +1,17 @@
 import AVFoundation
 import AudioToolbox
 
-/// 用系统自带的 General MIDI 音色播放吉他扫弦和节拍器
+/// 音色从哪里来
+enum SoundSource: Hashable, Codable {
+    /// macOS 自带的 General MIDI 音色（program 编号）
+    case generalMIDI(UInt8)
+    /// GarageBand / Logic 的 EXS 采样乐器，或 .aupreset
+    case instrumentFile(String)
+    /// SoundFont（.sf2），用第一个音色
+    case soundFont(String)
+}
+
+/// 播放吉他扫弦、单音和节拍器。默认用系统自带的 General MIDI 音色，也可以换成 GarageBand 等音色
 final class ChordPlayer {
     /// 整个 App 共用一个音频引擎
     static let shared = ChordPlayer()
@@ -13,7 +23,7 @@ final class ChordPlayer {
     private var strumID = 0
 
     /// macOS 自带的 GM 音色库
-    private static let soundBank = URL(fileURLWithPath:
+    static let soundBank = URL(fileURLWithPath:
         "/System/Library/Components/CoreAudio.component/Contents/Resources/gs_instruments.dls")
 
     init() {
@@ -32,6 +42,40 @@ final class ChordPlayer {
                                                bankMSB: UInt8(kAUSampler_DefaultPercussionBankMSB),
                                                bankLSB: UInt8(kAUSampler_DefaultBankLSB))
         }
+    }
+
+    /// 换音色（扫弦、单音都用它；节拍器不变）
+    func load(_ source: SoundSource) throws {
+        stopRinging()
+        try Self.load(source, into: guitar)
+        ensureRunning()
+    }
+
+    static func load(_ source: SoundSource, into sampler: AVAudioUnitSampler) throws {
+        switch source {
+        case .generalMIDI(let program):
+            guard FileManager.default.fileExists(atPath: soundBank.path) else {
+                throw CocoaError(.fileNoSuchFile)
+            }
+            try sampler.loadSoundBankInstrument(at: soundBank, program: program,
+                                                bankMSB: UInt8(kAUSampler_DefaultMelodicBankMSB),
+                                                bankLSB: UInt8(kAUSampler_DefaultBankLSB))
+        case .instrumentFile(let path):
+            try sampler.loadInstrument(at: URL(fileURLWithPath: path))
+        case .soundFont(let path):
+            try sampler.loadSoundBankInstrument(at: URL(fileURLWithPath: path), program: 0,
+                                                bankMSB: UInt8(kAUSampler_DefaultMelodicBankMSB),
+                                                bankLSB: UInt8(kAUSampler_DefaultBankLSB))
+        }
+    }
+
+    /// 试着在一个临时的采样器里加载，判断这个音色能不能用（不影响正在播放的声音）
+    static func canLoad(_ source: SoundSource) -> Bool {
+        let engine = AVAudioEngine()
+        let sampler = AVAudioUnitSampler()
+        engine.attach(sampler)
+        engine.connect(sampler, to: engine.mainMixerNode, format: nil)
+        return (try? load(source, into: sampler)) != nil
     }
 
     /// 从低音弦到高音弦依次扫弦

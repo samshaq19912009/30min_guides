@@ -9,6 +9,7 @@ struct ChordPracticeApp: App {
     @StateObject private var scaleModel = ScaleModel()
     @StateObject private var strumModel = StrumModel()
     @StateObject private var cagedModel = CagedModel()
+    @StateObject private var soundLibrary = SoundLibrary()
 
     var body: some Scene {
         WindowGroup("吉他练习") {
@@ -18,6 +19,8 @@ struct ChordPracticeApp: App {
                 .environmentObject(scaleModel)
                 .environmentObject(strumModel)
                 .environmentObject(cagedModel)
+                .environmentObject(soundLibrary)
+                .task { soundLibrary.start() }
                 .frame(minWidth: 1180, minHeight: 720)
         }
         .windowResizability(.contentMinSize)
