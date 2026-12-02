@@ -4,22 +4,43 @@ import AppKit
 @main
 struct ChordPracticeApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+    @StateObject private var appState = AppState()
     @StateObject private var model = PracticeModel()
+    @StateObject private var scaleModel = ScaleModel()
 
     var body: some Scene {
-        WindowGroup("和弦进行练习") {
-            ContentView()
+        WindowGroup("吉他练习") {
+            RootView()
+                .environmentObject(appState)
                 .environmentObject(model)
-                .frame(minWidth: 960, minHeight: 680)
+                .environmentObject(scaleModel)
+                .frame(minWidth: 1180, minHeight: 720)
         }
         .windowResizability(.contentMinSize)
         .commands {
             CommandMenu("练习") {
-                Button(model.isPlaying ? "停止" : "开始练习") { model.togglePlay() }
+                Button(isPlaying ? "停止" : "开始练习") { togglePlay() }
                     .keyboardShortcut(.space, modifiers: [])
-                Button("重新生成进行") { model.regenerate() }
+                Button("重新生成和弦进行") { model.regenerate() }
                     .keyboardShortcut("r", modifiers: .command)
+                    .disabled(appState.section != .chords)
+                Divider()
+                ForEach(AppSection.allCases) { section in
+                    Button(section.title) { appState.section = section }
+                        .keyboardShortcut(section.shortcut, modifiers: .command)
+                }
             }
+        }
+    }
+
+    private var isPlaying: Bool {
+        appState.section == .chords ? model.isPlaying : scaleModel.isPlaying
+    }
+
+    private func togglePlay() {
+        switch appState.section {
+        case .chords: model.togglePlay()
+        case .pentatonic: scaleModel.togglePlay()
         }
     }
 }

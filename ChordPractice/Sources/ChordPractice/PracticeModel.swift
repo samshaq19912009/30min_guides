@@ -32,7 +32,7 @@ final class PracticeModel: ObservableObject {
     /// 每个位置选用第几种按法
     @Published var voicingChoice: [Int: Int] = [:]
 
-    private let player = ChordPlayer()
+    private let player = ChordPlayer.shared
     private var timer: Timer?
 
     init() {

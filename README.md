@@ -8,7 +8,7 @@
 - [Shell编程30分钟入门](shell.md)
 
 # 小工具
-- [和弦进行练习 macOS App](ChordPractice/README.md)：选大调/小调，生成和弦进行，带六线谱按法和节拍器
+- [吉他练习 macOS App](ChordPractice/README.md)：和弦进行（横按指法、布鲁斯、Turnaround）+ 五声音阶（五个把位、布鲁斯音阶），带节拍器和讲解
 
 # 原理系列
 - [移动设备定位原理](how_does_mobile_device_get_location.md)

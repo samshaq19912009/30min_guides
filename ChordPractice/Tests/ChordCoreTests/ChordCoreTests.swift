@@ -192,6 +192,71 @@ struct ChordCoreTests {
         #expect(ChordExplainer.function(of: g.chord(for: t4.steps[3], sevenths: true), in: g).contains("三全音替代"))
     }
 
+    // MARK: 五声音阶
+
+    @Test func aMinorPentatonicBoxOne() {
+        let am = PentatonicScale(tonicPitchClass: 9, type: .minor)
+        #expect(am.name == "A 小调五声")
+        #expect(am.degrees.map(\.note.description) == ["A", "C", "D", "E", "G"])
+        #expect(am.degrees.map(\.label) == ["1", "♭3", "4", "5", "♭7"])
+        let box = am.position(0)
+        #expect(box.map(\.fret) == [5, 8, 5, 7, 5, 7, 5, 7, 5, 8, 5, 8])
+        #expect(box.map(\.stringNumber) == [6, 6, 5, 5, 4, 4, 3, 3, 2, 2, 1, 1])
+        #expect(am.fretRange(ofPosition: 0) == 5...8)
+        #expect(box.filter(\.isRoot).map { "\($0.stringNumber)-\($0.fret)" } == ["6-5", "4-7", "1-5"])
+        #expect(box.map { am.finger(for: $0, inPosition: 0) } == [1, 4, 1, 3, 1, 3, 1, 3, 1, 4, 1, 4])
+    }
+
+    @Test func relativeMajorAndMinorShareNotes() {
+        let am = PentatonicScale(tonicPitchClass: 9, type: .minor)
+        #expect(am.relative.name == "C 大调五声")
+        #expect(Set(am.degrees.map(\.note)) == Set(am.relative.degrees.map(\.note)))
+        let g = PentatonicScale(tonicPitchClass: 7, type: .major)
+        #expect(g.degrees.map(\.note.description) == ["G", "A", "B", "D", "E"])
+        #expect(g.relative.tonic.description == "E")
+    }
+
+    @Test func bluesScaleAddsBlueNote() {
+        let am = PentatonicScale(tonicPitchClass: 9, type: .minor, includeBlueNote: true)
+        #expect(am.degrees.map(\.note.description) == ["A", "C", "D", "Eb", "E", "G"])
+        let blue = am.position(0).filter(\.degree.isBlue).map { "\($0.stringNumber)-\($0.fret)" }
+        #expect(blue == ["5-6", "3-8"])
+        let c = PentatonicScale(tonicPitchClass: 0, type: .major, includeBlueNote: true)
+        #expect(c.degrees.map(\.label) == ["1", "2", "♭3", "3", "5", "6"])
+    }
+
+    /// 所有调、所有把位：每根弦两个音、音高递增、跨度不超过 4 品、只含音阶音，相邻把位首尾相接
+    @Test func allPentatonicPositionsArePlayable() {
+        for type in PentatonicType.allCases {
+            for pc in 0..<12 {
+                let scale = PentatonicScale(tonicPitchClass: pc, type: type)
+                let pcs = Set(scale.degrees.map(\.note.pitchClass))
+                for i in 0..<PentatonicScale.positionCount {
+                    let box = scale.position(i)
+                    let tag = "\(scale.name) 第\(i + 1)把位"
+                    #expect(box.count == 12, "\(tag)")
+                    #expect(zip(box, box.dropFirst()).allSatisfy { $0.midi < $1.midi }, "\(tag) 音高不是递增")
+                    #expect(box.allSatisfy { pcs.contains($0.midi % 12) }, "\(tag) 有音阶外的音")
+                    let range = scale.fretRange(ofPosition: i)
+                    #expect(range.upperBound - range.lowerBound <= 4 && range.upperBound <= PentatonicScale.maxFret, "\(tag)")
+                    let next = scale.position((i + 1) % 5)
+                    #expect(box[1].fret % 12 == next[0].fret % 12, "\(tag) 和下一个把位没有接上")
+                }
+                let blues = PentatonicScale(tonicPitchClass: pc, type: type, includeBlueNote: true)
+                for i in 0..<5 {
+                    let range = blues.fretRange(ofPosition: i)
+                    #expect(range.upperBound - range.lowerBound <= 4, "\(blues.name) 第\(i + 1)把位")
+                }
+            }
+        }
+    }
+
+    @Test func practicePatterns() {
+        #expect(ScalePattern.upDown.apply([1, 2, 3, 4]) == [1, 2, 3, 4, 3, 2])
+        #expect(ScalePattern.threes.apply([1, 2, 3, 4]) == [1, 2, 3, 2, 3, 4, 4, 3, 2, 3, 2, 1])
+        #expect(ScalePattern.fours.apply([1, 2, 3, 4, 5]) == [1, 2, 3, 4, 2, 3, 4, 5, 5, 4, 3, 2, 4, 3, 2, 1])
+    }
+
     @Test func openChordsPreferred() {
         let key = MusicKey(tonicPitchClass: 7, mode: .major)
         let tabs = key.diatonicChords(sevenths: false).map { GuitarChords.voicings(for: $0).first!.tabString }

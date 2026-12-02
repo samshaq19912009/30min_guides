@@ -3,6 +3,9 @@ import AudioToolbox
 
 /// 用系统自带的 General MIDI 音色播放吉他扫弦和节拍器
 final class ChordPlayer {
+    /// 整个 App 共用一个音频引擎
+    static let shared = ChordPlayer()
+
     private let engine = AVAudioEngine()
     private let guitar = AVAudioUnitSampler()
     private let click = AVAudioUnitSampler()
@@ -44,6 +47,17 @@ final class ChordPlayer {
                 guard let self, self.strumID == id else { return }
                 self.guitar.startNote(note, withVelocity: i == 0 ? 100 : 85, onChannel: 0)
             }
+        }
+    }
+
+    /// 弹单个音（音阶练习用）
+    func pluck(_ midi: Int, duration: Double = 0.9) {
+        ensureRunning()
+        let note = UInt8(clamping: midi)
+        guitar.stopNote(note, onChannel: 0)
+        guitar.startNote(note, withVelocity: 100, onChannel: 0)
+        DispatchQueue.main.asyncAfter(deadline: .now() + duration) { [weak self] in
+            self?.guitar.stopNote(note, onChannel: 0)
         }
     }
 
