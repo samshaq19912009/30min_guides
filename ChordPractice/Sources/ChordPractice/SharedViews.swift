@@ -115,3 +115,20 @@ struct InfoCard<Content: View>: View {
         .background(RoundedRectangle(cornerRadius: 10).fill(Color(nsColor: .controlBackgroundColor)))
     }
 }
+
+/// 每个练习页面的外层容器。
+/// 页面宽度跟着窗口走（窗口太窄时内容左右滚动），内容的大小永远不会反过来影响窗口大小——
+/// 避免 macOS 上“内容改变窗口最小尺寸 → 窗口改变内容布局”的约束死循环（会导致程序崩溃）。
+struct PageContainer<Content: View>: View {
+    var minContentWidth: CGFloat = 940
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        GeometryReader { geo in
+            ScrollView([.vertical, .horizontal]) {
+                content()
+                    .frame(width: max(geo.size.width, minContentWidth), alignment: .topLeading)
+            }
+        }
+    }
+}

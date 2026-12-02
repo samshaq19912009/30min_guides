@@ -6,6 +6,12 @@ struct ContentView: View {
     @EnvironmentObject private var model: PracticeModel
 
     var body: some View {
+        PageContainer {
+            page
+        }
+    }
+
+    private var page: some View {
         VStack(alignment: .leading, spacing: 16) {
             ControlBar()
             Text(model.descriptionText)

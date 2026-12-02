@@ -59,7 +59,11 @@ struct RootView: View {
         NavigationSplitView {
             List(selection: Binding<AppSection?>(
                 get: { appState.section },
-                set: { if let s = $0 { appState.section = s } }
+                set: { newValue in
+                    // 等这次点击处理完再切换页面，不在表格的鼠标事件和布局过程中途换掉整个右侧内容
+                    guard let s = newValue, s != appState.section else { return }
+                    DispatchQueue.main.async { appState.section = s }
+                }
             )) {
                 Section("练习") {
                     ForEach(AppSection.allCases) { section in

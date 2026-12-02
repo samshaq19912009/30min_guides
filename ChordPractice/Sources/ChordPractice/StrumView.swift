@@ -7,7 +7,7 @@ struct StrumView: View {
     @EnvironmentObject var chordModel: PracticeModel
 
     var body: some View {
-        ScrollView {
+        PageContainer {
             VStack(alignment: .leading, spacing: 18) {
                 patternGrid
                 Divider()

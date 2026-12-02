@@ -6,7 +6,7 @@ struct ScalePracticeView: View {
     @EnvironmentObject var model: ScaleModel
 
     var body: some View {
-        ScrollView {
+        PageContainer {
             VStack(alignment: .leading, spacing: 16) {
                 controls
                 header

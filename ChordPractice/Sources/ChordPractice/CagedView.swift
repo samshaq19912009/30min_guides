@@ -6,7 +6,7 @@ struct CagedView: View {
     @EnvironmentObject var model: CagedModel
 
     var body: some View {
-        ScrollView {
+        PageContainer {
             VStack(alignment: .leading, spacing: 16) {
                 controls
                 header
