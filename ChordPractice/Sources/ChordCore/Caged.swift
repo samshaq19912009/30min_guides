@@ -11,7 +11,7 @@ public enum CagedShape: String, CaseIterable, Identifiable, Sendable {
     public var name: String { "\(rawValue) 指型" }
 
     /// 根音在哪根弦（frets 下标：0 = 6 弦）
-    var rootString: Int {
+    public var rootString: Int {
         switch self {
         case .C, .A: return 1
         case .G, .E: return 0
