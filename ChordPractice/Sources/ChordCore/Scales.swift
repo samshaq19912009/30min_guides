@@ -164,45 +164,88 @@ public struct PentatonicScale: Hashable, Sendable {
     }
 }
 
-// MARK: - 练习模式
+// MARK: - 练习模式（模进）
 
+/// 音阶练习的模进方式。除了“上行 + 下行”，其余都是把一个小音型（用音阶里的相对位置表示）
+/// 一级一级往上挪，到顶后再用同样的音型往下挪。
 public enum ScalePattern: String, CaseIterable, Identifiable, Sendable {
-    case upDown, threes, fours
+    case upDown, threes, threesReverse, fours, foursReturn, skips, skipReturn, sixes
 
     public var id: String { rawValue }
 
     public var displayName: String {
         switch self {
         case .upDown: return "上行 + 下行"
-        case .threes: return "三音一组"
-        case .fours: return "四音一组"
+        case .threes: return "三音模进 1-2-3"
+        case .threesReverse: return "三音模进·反向 3-2-1"
+        case .fours: return "四音模进 1-2-3-4"
+        case .foursReturn: return "四音回旋 1-2-3-1"
+        case .skips: return "隔音跳进 1-3"
+        case .skipReturn: return "跳进回落 1-3-2"
+        case .sixes: return "六音模进 1-2-3-4-5-6"
+        }
+    }
+
+    /// 例子：用音阶里的第几个音表示
+    public var formula: String {
+        switch self {
+        case .upDown: return "1 2 3 4 5 … 最高音 … 5 4 3 2 1"
+        case .threes: return "1-2-3, 2-3-4, 3-4-5 …"
+        case .threesReverse: return "3-2-1, 4-3-2, 5-4-3 …"
+        case .fours: return "1-2-3-4, 2-3-4-5, 3-4-5-6 …"
+        case .foursReturn: return "1-2-3-1, 2-3-4-2, 3-4-5-3 …"
+        case .skips: return "1-3, 2-4, 3-5, 4-6 …"
+        case .skipReturn: return "1-3-2, 2-4-3, 3-5-4 …"
+        case .sixes: return "1-2-3-4-5-6, 2-3-4-5-6-7 …"
         }
     }
 
     public var detail: String {
         switch self {
         case .upDown: return "从最低音弹到最高音再弹回来，先把把位记熟。"
-        case .threes: return "1-2-3、2-3-4、3-4-5……每次往上挪一个音，下行同理。练手指独立性和乐句感。"
-        case .fours: return "1-2-3-4、2-3-4-5……比三音一组更长，适合加快速度。"
+        case .threes: return "最经典的模进。每组三个音，每次往上挪一个音；配三连音节奏最顺。"
+        case .threesReverse: return "每组三个音倒着弹，整体仍然往上走。和正向模进交替练，手指更灵活。"
+        case .fours: return "每组四个音，配八分 / 十六分音符正好一拍一组，适合加速度。"
+        case .foursReturn: return "弹三个音再回到起点，像一个小转圈，摇滚独奏里很常见。"
+        case .skips: return "每次跳过一个音，听起来更“旋律化”，也能打破只会顺着爬音阶的习惯。"
+        case .skipReturn: return "先跳上去再退回一步，跨弦较多，练拨片的精准度。"
+        case .sixes: return "每组六个音，配十六分音符三连音或六连音，速弹乐手的常用练习。"
         }
     }
+
+    /// 音型：相对起点的音阶位置。nil 表示“上行 + 下行”
+    var offsets: [Int]? {
+        switch self {
+        case .upDown: return nil
+        case .threes: return [0, 1, 2]
+        case .threesReverse: return [2, 1, 0]
+        case .fours: return [0, 1, 2, 3]
+        case .foursReturn: return [0, 1, 2, 0]
+        case .skips: return [0, 2]
+        case .skipReturn: return [0, 2, 1]
+        case .sixes: return [0, 1, 2, 3, 4, 5]
+        }
+    }
+
+    /// 每组几个音（用来在界面上分组显示）；“上行 + 下行”不分组
+    public var groupSize: Int? { offsets?.count }
 
     /// 把从低到高排好的音排成练习顺序
     public func apply<T>(_ ascending: [T]) -> [T] {
         let n = ascending.count
         guard n > 1 else { return ascending }
-        switch self {
-        case .upDown:
+        guard let offsets else {
             return ascending + ascending.reversed().dropFirst().dropLast()
-        case .threes, .fours:
-            let size = self == .threes ? 3 : 4
-            guard n >= size else { return ascending }
-            var up: [T] = []
-            for i in 0...(n - size) { up += ascending[i..<(i + size)] }
-            let desc = Array(ascending.reversed())
-            var down: [T] = []
-            for i in 0...(n - size) { down += desc[i..<(i + size)] }
-            return up + down
         }
+        let span = (offsets.max() ?? 0) + 1
+        guard n >= span else { return ascending }
+        let descending = Array(ascending.reversed())
+        var result: [T] = []
+        for line in [ascending, descending] {
+            for start in 0...(n - span) {
+                result += offsets.map { line[start + $0] }
+            }
+        }
+        return result
     }
 }

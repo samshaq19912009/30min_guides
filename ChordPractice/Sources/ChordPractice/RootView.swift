@@ -2,35 +2,43 @@ import SwiftUI
 
 /// App 里的各个练习模块
 enum AppSection: String, CaseIterable, Identifiable {
-    case chords, pentatonic
+    case chords, strumming, pentatonic, caged
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .chords: return "和弦进行"
+        case .strumming: return "扫弦节奏"
         case .pentatonic: return "五声音阶"
+        case .caged: return "CAGED 大调音阶"
         }
     }
 
     var icon: String {
         switch self {
         case .chords: return "square.grid.3x3"
+        case .strumming: return "arrow.up.arrow.down"
         case .pentatonic: return "point.3.connected.trianglepath.dotted"
+        case .caged: return "rectangle.split.3x1"
         }
     }
 
     var subtitle: String {
         switch self {
         case .chords: return "和弦进行 · 按法 · 节拍"
-        case .pentatonic: return "大调 / 小调 · 五个把位"
+        case .strumming: return "节奏型 · 切音 · Shuffle"
+        case .pentatonic: return "大调 / 小调 · 五个把位 · 模进"
+        case .caged: return "五个和弦形状 · 音阶指型"
         }
     }
 
     var shortcut: KeyEquivalent {
         switch self {
         case .chords: return "1"
-        case .pentatonic: return "2"
+        case .strumming: return "2"
+        case .pentatonic: return "3"
+        case .caged: return "4"
         }
     }
 }
@@ -44,6 +52,8 @@ struct RootView: View {
     @EnvironmentObject private var appState: AppState
     @EnvironmentObject private var chordModel: PracticeModel
     @EnvironmentObject private var scaleModel: ScaleModel
+    @EnvironmentObject private var strumModel: StrumModel
+    @EnvironmentObject private var cagedModel: CagedModel
 
     var body: some View {
         NavigationSplitView {
@@ -69,7 +79,9 @@ struct RootView: View {
         } detail: {
             switch appState.section {
             case .chords: ContentView()
+            case .strumming: StrumView()
             case .pentatonic: ScalePracticeView()
+            case .caged: CagedView()
             }
         }
         .navigationTitle(appState.section.title)
@@ -77,6 +89,8 @@ struct RootView: View {
             // 切换模块时停止正在进行的练习
             if chordModel.isPlaying { chordModel.stop() }
             if scaleModel.isPlaying { scaleModel.stop() }
+            if strumModel.isPlaying { strumModel.stop() }
+            if cagedModel.isPlaying { cagedModel.stop() }
         }
     }
 }

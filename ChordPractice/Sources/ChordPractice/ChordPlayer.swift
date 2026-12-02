@@ -50,6 +50,40 @@ final class ChordPlayer {
         }
     }
 
+    /// 扫弦节奏型里的一下：下扫从低音弦到高音弦；上扫主要扫高音的四根弦，力度轻一些
+    func stroke(_ midiNotes: [Int], up: Bool, accent: Bool) {
+        ensureRunning()
+        stopRinging()
+        strumID += 1
+        let id = strumID
+        var notes = midiNotes.map { UInt8(clamping: $0) }
+        if up { notes = Array(notes.suffix(4).reversed()) }
+        ringing = notes
+        let base = accent ? 112 : (up ? 72 : 90)
+        for (i, note) in notes.enumerated() {
+            let velocity = UInt8(clamping: base - i * 3)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.011 * Double(i)) { [weak self] in
+                guard let self, self.strumID == id else { return }
+                self.guitar.startNote(note, withVelocity: velocity, onChannel: 0)
+            }
+        }
+    }
+
+    /// 切音：琴弦被压住，只剩很短的“嚓”声
+    func chuck(_ midiNotes: [Int]) {
+        ensureRunning()
+        stopRinging()
+        strumID += 1
+        let notes = midiNotes.prefix(5).map { UInt8(clamping: $0) }
+        for note in notes { guitar.startNote(note, withVelocity: 45, onChannel: 0) }
+        click.startNote(37, withVelocity: 90, onChannel: 9) // GM 打击乐 37 = Side Stick
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.045) { [weak self] in
+            guard let self else { return }
+            for note in notes { self.guitar.stopNote(note, onChannel: 0) }
+            self.click.stopNote(37, onChannel: 9)
+        }
+    }
+
     /// 弹单个音（音阶练习用）
     func pluck(_ midi: Int, duration: Double = 0.9) {
         ensureRunning()

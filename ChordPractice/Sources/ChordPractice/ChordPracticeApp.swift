@@ -7,6 +7,8 @@ struct ChordPracticeApp: App {
     @StateObject private var appState = AppState()
     @StateObject private var model = PracticeModel()
     @StateObject private var scaleModel = ScaleModel()
+    @StateObject private var strumModel = StrumModel()
+    @StateObject private var cagedModel = CagedModel()
 
     var body: some Scene {
         WindowGroup("吉他练习") {
@@ -14,6 +16,8 @@ struct ChordPracticeApp: App {
                 .environmentObject(appState)
                 .environmentObject(model)
                 .environmentObject(scaleModel)
+                .environmentObject(strumModel)
+                .environmentObject(cagedModel)
                 .frame(minWidth: 1180, minHeight: 720)
         }
         .windowResizability(.contentMinSize)
@@ -34,13 +38,20 @@ struct ChordPracticeApp: App {
     }
 
     private var isPlaying: Bool {
-        appState.section == .chords ? model.isPlaying : scaleModel.isPlaying
+        switch appState.section {
+        case .chords: return model.isPlaying
+        case .strumming: return strumModel.isPlaying
+        case .pentatonic: return scaleModel.isPlaying
+        case .caged: return cagedModel.isPlaying
+        }
     }
 
     private func togglePlay() {
         switch appState.section {
         case .chords: model.togglePlay()
+        case .strumming: strumModel.togglePlay(chordModel: model)
         case .pentatonic: scaleModel.togglePlay()
+        case .caged: cagedModel.togglePlay()
         }
     }
 }

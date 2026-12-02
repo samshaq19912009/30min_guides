@@ -257,6 +257,70 @@ struct ChordCoreTests {
         #expect(ScalePattern.fours.apply([1, 2, 3, 4, 5]) == [1, 2, 3, 4, 2, 3, 4, 5, 5, 4, 3, 2, 4, 3, 2, 1])
     }
 
+    @Test func scaleSequences() {
+        #expect(ScalePattern.skips.apply([1, 2, 3, 4, 5]) == [1, 3, 2, 4, 3, 5, 5, 3, 4, 2, 3, 1])
+        #expect(ScalePattern.threesReverse.apply([1, 2, 3, 4]) == [3, 2, 1, 4, 3, 2, 2, 3, 4, 1, 2, 3])
+        #expect(ScalePattern.foursReturn.apply([1, 2, 3, 4]) == [1, 2, 3, 1, 2, 3, 4, 2, 4, 3, 2, 4, 3, 2, 1, 3])
+        #expect(ScalePattern.skipReturn.apply([1, 2, 3, 4]) == [1, 3, 2, 2, 4, 3, 4, 2, 3, 3, 1, 2])
+        #expect(ScalePattern.sixes.apply(Array(1...7)).count == 2 * 2 * 6)
+        for p in ScalePattern.allCases {
+            let am = PentatonicScale(tonicPitchClass: 9, type: .minor)
+            #expect(!p.apply(am.position(0)).isEmpty, "\(p.displayName)")
+        }
+    }
+
+    // MARK: CAGED
+
+    @Test func cagedShapesInC() {
+        let c = CagedSystem(tonicPitchClass: 0)
+        #expect(c.chordVoicing(.C).tabString == "x32010")
+        #expect(c.chordVoicing(.A).tabString == "x35553")
+        #expect(c.chordVoicing(.G).tabString == "875558")
+        #expect(c.chordVoicing(.E).tabString == "8(10)(10)988")
+        #expect(c.chordVoicing(.D).tabString == "xx(10)(12)(13)(12)")
+        #expect(c.shapesUpTheNeck == [.C, .A, .G, .E, .D])
+        #expect(c.scaleDegrees.map(\.note.description) == ["C", "D", "E", "F", "G", "A", "B"])
+        #expect(c.chordDegrees.map(\.note.description) == ["C", "E", "G"])
+    }
+
+    /// 所有调、所有形状：和弦只含 1、3、5，音阶指型每根弦 2–3 个音、包含整个和弦形状、跨度不超过 4 品
+    @Test func cagedPatternsForAllKeys() {
+        for pc in 0..<12 {
+            let sys = CagedSystem(tonicPitchClass: pc)
+            let chordPCs = Set(sys.chordDegrees.map(\.note.pitchClass))
+            for shape in CagedShape.allCases {
+                let tag = "\(sys.tonic.display) \(shape.name)"
+                let chord = sys.chordNotes(shape)
+                #expect(Set(chord.map { $0.midi % 12 }) == chordPCs, "\(tag) 和弦音不对")
+                #expect(chord.min(by: { $0.midi < $1.midi })!.isRoot, "\(tag) 最低音不是根音")
+                let pattern = sys.scalePattern(shape)
+                let perString = (0..<6).map { s in pattern.filter { $0.stringIndex == s }.count }
+                #expect(perString.allSatisfy { (2...3).contains($0) }, "\(tag) \(perString)")
+                #expect(Set(chord).isSubset(of: Set(pattern)), "\(tag) 音阶没包住和弦")
+                #expect(zip(pattern, pattern.dropFirst()).allSatisfy { $0.midi < $1.midi }, "\(tag)")
+                let range = sys.window(shape)
+                #expect(range.upperBound - range.lowerBound <= 4 && range.upperBound <= PentatonicScale.maxFret, "\(tag) \(range)")
+            }
+            #expect(Set(sys.shapesUpTheNeck) == Set(CagedShape.allCases))
+        }
+    }
+
+    // MARK: 扫弦
+
+    @Test func strumPatterns() {
+        for p in StrumPattern.all {
+            #expect(p.strokes.count == p.beatsPerBar * p.subdivision, "\(p.name)")
+            #expect(p.countLabels.count == p.strokes.count, "\(p.name)")
+            #expect(p.followsPendulum, "\(p.name) 方向和钟摆不一致")
+        }
+        let folk = StrumPattern.all.first(where: { $0.id == "folk" })!
+        #expect(folk.notation == "↓ ↓↑ ↑↓↑")
+        #expect(folk.countLabels == ["1", "&", "2", "&", "3", "&", "4", "&"])
+        let funk = StrumPattern.all.first(where: { $0.id == "funk" })!
+        #expect(funk.countLabels.prefix(4) == ["1", "e", "&", "a"])
+        #expect(StrumPattern.all.first(where: { $0.id == "waltz" })!.strokes.count == 6)
+    }
+
     @Test func openChordsPreferred() {
         let key = MusicKey(tonicPitchClass: 7, mode: .major)
         let tabs = key.diatonicChords(sevenths: false).map { GuitarChords.voicings(for: $0).first!.tabString }

@@ -117,48 +117,16 @@ struct ScalePracticeView: View {
 
     private var practiceBar: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 20) {
-                Button {
-                    model.togglePlay()
-                } label: {
-                    Label(model.isPlaying ? "停止" : "开始练习",
-                          systemImage: model.isPlaying ? "stop.fill" : "play.fill")
-                        .frame(width: 100)
-                }
-                .controlSize(.large)
-                .buttonStyle(.borderedProminent)
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("速度 \(Int(model.bpm)) BPM").font(.caption)
-                    Slider(value: $model.bpm, in: 40...200, step: 1).frame(width: 180)
-                }
-
-                Picker("节奏", selection: $model.notesPerBeat) {
-                    Text("四分音符").tag(1)
-                    Text("八分音符").tag(2)
-                    Text("三连音").tag(3)
-                    Text("十六分音符").tag(4)
-                }
-                .frame(width: 170)
-
-                Picker("练法", selection: $model.pattern) {
-                    ForEach(ScalePattern.allCases) { Text($0.displayName).tag($0) }
-                }
-                .frame(width: 180)
-
-                Toggle("节拍器", isOn: $model.metronomeOn)
-
-                Spacer()
-
-                if model.isPlaying, let step = model.currentStep {
-                    Text("第 \(step + 1) / \(model.sequence.count) 个音")
-                        .font(.callout.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                }
-            }
-            Text(model.pattern.detail)
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            ScalePracticeControls(
+                isPlaying: model.isPlaying,
+                toggle: { model.togglePlay() },
+                bpm: $model.bpm,
+                notesPerBeat: $model.notesPerBeat,
+                pattern: $model.pattern,
+                metronomeOn: $model.metronomeOn,
+                progress: model.isPlaying ? model.currentStep.map { "第 \($0 + 1) / \(model.sequence.count) 个音" } : nil)
+            SequenceStrip(notes: model.sequence, groupSize: model.pattern.groupSize,
+                          current: model.currentStep, label: { model.label(for: $0) })
         }
     }
 

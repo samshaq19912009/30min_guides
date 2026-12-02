@@ -9,6 +9,8 @@ struct FretboardView: View {
     /// 重点显示的音（当前把位）
     let notes: [FretNote]
     let highlighted: FretNote?
+    /// 特别标出来的音（例如音阶里的和弦音），用青色
+    var emphasized: Set<FretNote> = []
     let label: (FretNote) -> String
     var fretCount: Int { PentatonicScale.maxFret }
     var onTap: ((FretNote) -> Void)? = nil
@@ -108,7 +110,8 @@ struct FretboardView: View {
         // 当前把位：实心圆
         for n in notes {
             let c = geo.center(n)
-            let fill: Color = n.isRoot ? .accentColor : (n.degree.isBlue ? .purple : ink.opacity(0.8))
+            let fill: Color = n.isRoot ? .accentColor
+                : (n.degree.isBlue ? .purple : (emphasized.contains(n) ? .teal : ink.opacity(0.8)))
             ctx.fill(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2)), with: .color(fill))
             let text = label(n)
             ctx.draw(Text(text).font(.system(size: r * (text.count > 1 ? 0.8 : 0.95), weight: .bold))
