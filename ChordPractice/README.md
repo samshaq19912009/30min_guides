@@ -27,7 +27,8 @@ swift run
 ./build_app.sh
 
 # 运行测试（检查所有调、所有和弦的按法是否正确）
-swift test
+# 只装了 Command Line Tools、没装 Xcode 也能跑
+./test.sh
 ```
 
 也可以用 Xcode 直接打开 `Package.swift`，选择 `ChordPractice` 目标运行。
