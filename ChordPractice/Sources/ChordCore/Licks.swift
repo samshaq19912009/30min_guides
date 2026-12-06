@@ -1,0 +1,228 @@
+import Foundation
+
+// MARK: - 乐句库（Lick）
+
+/// 左手技巧
+public enum LickTechnique: Hashable, Sendable {
+    case none
+    /// 推弦：推高几个半音
+    case bend(Int)
+    /// 推弦后揉弦
+    case bendVibrato(Int)
+    /// 捶弦（从前一个音捶上来）
+    case hammer
+    /// 勾弦（从前一个音勾下来）
+    case pull
+    /// 滑音（从前一个音滑过来）
+    case slide
+    /// 揉弦
+    case vibrato
+
+    public var bendSemitones: Int {
+        switch self {
+        case .bend(let n), .bendVibrato(let n): return n
+        default: return 0
+        }
+    }
+
+    public var hasVibrato: Bool {
+        switch self {
+        case .vibrato, .bendVibrato: return true
+        default: return false
+        }
+    }
+
+    /// 捶、勾、滑：右手不拨弦，声音轻一点、连起来
+    public var isLegato: Bool { self == .hammer || self == .pull || self == .slide }
+
+    public var chineseName: String? {
+        switch self {
+        case .none: return nil
+        case .bend(let n): return n == 1 ? "推半音" : "推全音"
+        case .bendVibrato(let n): return (n == 1 ? "推半音" : "推全音") + "后揉弦"
+        case .hammer: return "捶弦"
+        case .pull: return "勾弦"
+        case .slide: return "滑音"
+        case .vibrato: return "揉弦"
+        }
+    }
+}
+
+/// 乐句里的一个事件：一个音或者休止
+public struct LickEvent: Hashable, Sendable {
+    /// 1 = 高音 E 弦 … 6 = 低音 E 弦；nil = 休止
+    public let string: Int?
+    public let fret: Int
+    /// 时值（拍）
+    public let beats: Double
+    public let technique: LickTechnique
+}
+
+/// 移到某个调以后，乐句里的一个事件
+public struct PlacedLickNote: Hashable, Sendable {
+    /// nil = 休止
+    public let note: FretNote?
+    public let startBeat: Double
+    public let beats: Double
+    public let technique: LickTechnique
+    /// 六线谱写法，例如 "7"、"7b9"、"h7"、"5~"
+    public let tabText: String
+    /// 级数，例如 "4"、"4↗5"
+    public let label: String
+
+    public var midi: Int? { note?.midi }
+    public var isRest: Bool { note == nil }
+}
+
+public struct Lick: Identifiable, Hashable, Sendable {
+    public let id: String
+    public let name: String
+    public let detail: String
+    public let type: PentatonicType
+    public let usesBlueNote: Bool
+    /// 写这个乐句时用的调（主音音高类），换调时整体平移
+    let referenceTonic: Int
+    public let events: [LickEvent]
+
+    public var totalBeats: Double { events.reduce(0) { $0 + $1.beats } }
+    public var bars: Int { Int((totalBeats / 4).rounded(.up)) }
+
+    /// 用到的技巧，例如 ["推全音", "揉弦"]
+    public var techniques: [String] {
+        var seen = Set<String>()
+        return events.compactMap(\.technique.chineseName).filter { seen.insert($0).inserted }
+    }
+
+    /// 平移到某个调：选一个让整句落在指板中间（0～17 品）的位置
+    public func placed(tonicPitchClass pc: Int) -> [PlacedLickNote] {
+        let frets = events.filter { $0.string != nil }.map(\.fret)
+        let low = frets.min() ?? 0, high = frets.max() ?? 0
+        let d0 = ((pc - referenceTonic) % 12 + 12) % 12
+        let candidates = [d0, d0 - 12].filter { low + $0 >= 0 && high + $0 <= PentatonicScale.maxFret }
+        let shift = candidates.min { abs(Double(low + high) / 2 + Double($0) - 7) < abs(Double(low + high) / 2 + Double($1) - 7) } ?? d0
+
+        let scale = PentatonicScale(tonicPitchClass: pc, type: type, includeBlueNote: true)
+        var start = 0.0
+        return events.map { e in
+            defer { start += e.beats }
+            guard let string = e.string else {
+                return PlacedLickNote(note: nil, startBeat: start, beats: e.beats, technique: .none,
+                                      tabText: "", label: "休")
+            }
+            let s = 6 - string
+            let fret = e.fret + shift
+            let midi = GuitarVoicing.openStringMIDI[s] + fret
+            let degree = scale.degree(forPitchClass: midi % 12)
+                ?? ScaleDegree(note: NoteName(letter: .C), label: "?", semitones: 0, isBlue: false)
+            let note = FretNote(stringIndex: s, fret: fret, degree: degree)
+            var label = degree.label == "1" ? "R" : degree.label
+            let bend = e.technique.bendSemitones
+            if bend > 0, let target = scale.degree(forPitchClass: (midi + bend) % 12) {
+                label += "↗" + (target.label == "1" ? "R" : target.label)
+            }
+            let tab: String
+            switch e.technique {
+            case .none: tab = "\(fret)"
+            case .bend(let n): tab = "\(fret)b\(fret + n)"
+            case .bendVibrato(let n): tab = "\(fret)b\(fret + n)~"
+            case .hammer: tab = "h\(fret)"
+            case .pull: tab = "p\(fret)"
+            case .slide: tab = "/\(fret)"
+            case .vibrato: tab = "\(fret)~"
+            }
+            return PlacedLickNote(note: note, startBeat: start, beats: e.beats, technique: e.technique,
+                                  tabText: tab, label: label)
+        }
+    }
+}
+
+// MARK: - 乐句数据
+
+private func n(_ string: Int, _ fret: Int, _ beats: Double, _ t: LickTechnique = .none) -> LickEvent {
+    LickEvent(string: string, fret: fret, beats: beats, technique: t)
+}
+
+private func rest(_ beats: Double) -> LickEvent {
+    LickEvent(string: nil, fret: 0, beats: beats, technique: .none)
+}
+
+private let third = 1.0 / 3
+
+extension Lick {
+    /// 小调五声乐句：按 A 小调写（第一把位 5～8 品，第二把位 7～10 品）
+    static let minorLicks: [Lick] = [
+        Lick(id: "m-descend", name: "下行回到根音",
+             detail: "最基础的一句：从第一把位最高处顺着音阶往下走，停在 4 弦的根音上揉弦。所有句子的结尾都可以借用它。",
+             type: .minor, usesBlueNote: false, referenceTonic: 9,
+             events: [n(1, 8, 0.5), n(1, 5, 0.5), n(2, 8, 0.5), n(2, 5, 0.5), n(3, 7, 0.5), n(3, 5, 0.5),
+                      n(4, 7, 2, .vibrato), rest(3)]),
+        Lick(id: "m-bend45", name: "经典推弦：4 推到 5",
+             detail: "3 弦第一把位无名指的 4 级音推全音到 5 级。推弦要推准音高：先在 3 弦往上两品弹一下，听清楚要推到的音。",
+             type: .minor, usesBlueNote: false, referenceTonic: 9,
+             events: [n(3, 7, 1, .bend(2)), n(2, 5, 0.5), n(2, 8, 0.5), n(1, 5, 2, .vibrato), rest(4)]),
+        Lick(id: "m-unison", name: "同音推弦",
+             detail: "2 弦 ♭7 推全音到根音，和 1 弦的根音是同一个音高。推完马上弹 1 弦对照，推不准一听就知道。",
+             type: .minor, usesBlueNote: false, referenceTonic: 9,
+             events: [n(2, 8, 1, .bend(2)), n(1, 5, 0.5), n(2, 8, 0.5), n(2, 5, 1), n(3, 7, 0.5),
+                      n(4, 7, 2, .vibrato), rest(2.5)]),
+        Lick(id: "m-blues-chromatic", name: "布鲁斯半音下行 5 → ♭5 → 4",
+             detail: "布鲁斯音阶最有代表性的一句：5、♭5、4 连着半音往下走。♭5 只是路过，不要停。",
+             type: .minor, usesBlueNote: true, referenceTonic: 9,
+             events: [n(1, 5, 0.5), n(2, 8, 0.5), n(2, 5, 0.5), n(3, 8, 0.5), n(3, 7, 0.5), n(3, 5, 0.5),
+                      n(4, 7, 2, .vibrato), rest(3)]),
+        Lick(id: "m-triplets", name: "摇滚三连音循环",
+             detail: "1 弦勾弦 + 2 弦，三个音一组不停重复，是摇滚独奏里最常见的“加速”手段。先慢速把三连音弹匀。",
+             type: .minor, usesBlueNote: false, referenceTonic: 9,
+             events: [n(1, 8, third), n(1, 5, third, .pull), n(2, 8, third),
+                      n(1, 8, third), n(1, 5, third, .pull), n(2, 8, third),
+                      n(1, 8, third), n(1, 5, third, .pull), n(2, 8, third),
+                      n(3, 7, 1, .bendVibrato(2)), n(2, 5, 0.5), n(3, 7, 0.5), n(4, 7, 2, .vibrato), rest(1)]),
+        Lick(id: "m-box2", name: "第二把位的高音句",
+             detail: "往上移到第二把位（比第一把位高两三品）。1 弦的 4 推到 5，再走回 2 弦，最后停在 5 级音上，留一点没说完的感觉。",
+             type: .minor, usesBlueNote: false, referenceTonic: 9,
+             events: [n(2, 10, 0.5), n(1, 8, 0.5), n(1, 10, 1, .bend(2)), n(1, 8, 0.5), n(2, 10, 0.5),
+                      n(2, 8, 0.5), n(3, 9, 2, .vibrato), rest(2.5)]),
+        Lick(id: "m-call", name: "问句 + 答句",
+             detail: "前半句往上走、停在 5 级（像在提问），休息两拍，后半句往下走、回到根音（像在回答）。照这个结构自己编句子。",
+             type: .minor, usesBlueNote: false, referenceTonic: 9,
+             events: [n(3, 5, 0.5), n(3, 7, 0.5), n(2, 5, 1), rest(2),
+                      n(2, 8, 0.5), n(2, 5, 0.5), n(3, 7, 0.5), n(3, 5, 0.5), n(4, 7, 2, .vibrato)]),
+    ]
+
+    /// 大调五声乐句：按 G 大调写（6 弦根音的把位，2～5 品）
+    static let majorLicks: [Lick] = [
+        Lick(id: "M-hammer", name: "乡村捶弦 2 → 3",
+             detail: "从 2 级捶到 3 级，是大调五声最有“乡村味”的一个动作。停在高音的根音上。",
+             type: .major, usesBlueNote: false, referenceTonic: 7,
+             events: [n(3, 2, 0.5), n(3, 4, 0.5, .hammer), n(2, 3, 0.5), n(2, 5, 0.5), n(1, 3, 2, .vibrato), rest(4)]),
+        Lick(id: "M-bend23", name: "推弦 2 → 3",
+             detail: "3 弦的 2 级推全音到 3 级。大调里推到 3 级音最“甜”，是乡村和流行独奏的招牌。",
+             type: .major, usesBlueNote: false, referenceTonic: 7,
+             events: [n(3, 2, 1, .bend(2)), n(2, 3, 0.5), n(3, 4, 0.5), n(4, 5, 2, .vibrato), rest(4)]),
+        Lick(id: "M-descend", name: "下行回到根音",
+             detail: "顺着大调五声往下走回根音。和小调那句手形不一样，但思路相同：任何一句都可以用它结尾。",
+             type: .major, usesBlueNote: false, referenceTonic: 7,
+             events: [n(1, 5, 0.5), n(1, 3, 0.5), n(2, 5, 0.5), n(2, 3, 0.5), n(3, 4, 0.5), n(3, 2, 0.5),
+                      n(4, 5, 2, .vibrato), rest(3)]),
+        Lick(id: "M-blue3", name: "大调布鲁斯 ♭3 → 3",
+             detail: "在 2 级和 3 级之间插进 ♭3，用捶弦滑进 3 级。大调里加一点蓝调味，用得少才好听。",
+             type: .major, usesBlueNote: true, referenceTonic: 7,
+             events: [n(4, 5, 0.5), n(3, 2, 0.5), n(3, 3, 0.5), n(3, 4, 0.5, .hammer), n(2, 3, 1), n(3, 4, 0.5),
+                      n(4, 5, 2, .vibrato), rest(2.5)]),
+        Lick(id: "M-slide6", name: "滑音到 6 级",
+             detail: "2 弦从 5 级滑到 6 级，最后停在 3 级上。停在 3 级比停在根音更“甜”，听起来还没完全结束。",
+             type: .major, usesBlueNote: false, referenceTonic: 7,
+             events: [n(2, 3, 0.5), n(2, 5, 1, .slide), n(1, 3, 0.5), n(2, 5, 0.5), n(3, 4, 2, .vibrato), rest(3.5)]),
+        Lick(id: "M-call", name: "问句 + 答句",
+             detail: "前半句往上走、停在 3 级，休息两拍；后半句往下走、回到根音。照这个结构自己编句子。",
+             type: .major, usesBlueNote: false, referenceTonic: 7,
+             events: [n(4, 5, 0.5), n(3, 2, 0.5), n(3, 4, 1), rest(2),
+                      n(2, 5, 0.5), n(2, 3, 0.5), n(3, 4, 0.5), n(3, 2, 0.5), n(4, 5, 2, .vibrato)]),
+    ]
+
+    public static let all: [Lick] = minorLicks + majorLicks
+
+    public static func licks(for type: PentatonicType) -> [Lick] {
+        all.filter { $0.type == type }
+    }
+}

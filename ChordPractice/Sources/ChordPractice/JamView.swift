@@ -17,15 +17,29 @@ struct JamView: View {
                 timeline
                 Divider()
                 scalePicker(guide)
-                fretboardSection(guide)
-                Divider()
-                targetNotes(guide)
-                practiceTips
+                Picker("", selection: $jam.tab) {
+                    ForEach(JamTab.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .frame(width: 420)
+                switch jam.tab {
+                case .scale:
+                    fretboardSection(guide)
+                    Divider()
+                    targetNotes(guide)
+                    practiceTips
+                case .licks:
+                    LickLibraryView(scale: jam.choice(in: guide).scale)
+                case .guide:
+                    GuideToneView()
+                }
             }
             .padding(20)
         }
         .onChange(of: chordModel.chords) { _ in
             if jam.isPlaying { jam.stop() }
+            jam.clearCallResponse()
             jam.selectedChordIndex = 0
         }
     }
@@ -217,7 +231,7 @@ struct JamView: View {
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 12) {
                 Text("Solo 用什么音阶").font(.headline)
-                Picker("音阶", selection: Binding(get: { choice.id }, set: { jam.scaleChoiceID = $0 })) {
+                Picker("音阶", selection: Binding(get: { choice.id }, set: { jam.scaleChoiceID = $0; jam.clearCallResponse() })) {
                     ForEach(guide.choices) { c in Text(c.title).tag(c.id) }
                 }
                 .pickerStyle(.segmented)

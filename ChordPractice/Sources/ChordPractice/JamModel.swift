@@ -23,6 +23,19 @@ enum CompInstrument: String, CaseIterable, Identifiable {
     }
 }
 
+/// 即兴 Solo 页面下面的三个标签页
+enum JamTab: String, CaseIterable, Identifiable {
+    case scale, licks, guide
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .scale: return "音阶与目标音"
+        case .licks: return "乐句库"
+        case .guide: return "引导音线"
+        }
+    }
+}
+
 /// 即兴 Solo 页面：放一个“乐队伴奏”（鼓 + 贝斯 + 和弦），按“和弦进行”页面的进行循环
 @MainActor
 final class JamModel: ObservableObject {
@@ -47,6 +60,31 @@ final class JamModel: ObservableObject {
     @Published var showNoteNames = true
     /// 没在播放时，点进行里的某个和弦来看它的和弦音
     @Published var selectedChordIndex = 0
+
+    @Published var tab: JamTab = .scale
+
+    // MARK: 乐句库
+    @Published var selectedLickID: String?
+    /// 正在示范的乐句里的第几个音
+    @Published private(set) var lickStep: Int?
+    @Published private(set) var playingLickID: String?
+    /// 问答模式：伴奏时每 4 小节，前 2 小节示范这句，后 2 小节留给你
+    @Published private(set) var callLickID: String?
+    private var callNotes: [PlacedLickNote]?
+    private var pendingLick: (id: String, notes: [PlacedLickNote])?
+    private var lickToken = 0
+
+    // MARK: 引导音线
+    /// 0 = 线 A，1 = 线 B
+    @Published var guideLineIndex = 0 {
+        didSet {
+            let lines = GuideTones.lines(for: timeline.map(\.chord))
+            guideLine = lines.indices.contains(guideLineIndex) ? lines[guideLineIndex].notes.map(\.midi) : []
+        }
+    }
+    /// 伴奏时用吉他弹引导音线
+    @Published var playGuideLine = true
+    private var guideLine: [Int] = []
 
     // MARK: 播放状态
     @Published private(set) var isPlaying = false
@@ -95,6 +133,8 @@ final class JamModel: ObservableObject {
         }
         totalBeats = start
         guard !timeline.isEmpty else { return }
+        let lines = GuideTones.lines(for: timeline.map(\.chord))
+        guideLine = lines.indices.contains(guideLineIndex) ? lines[guideLineIndex].notes.map(\.midi) : []
         player.prepareBacking()
         if let p = compInstrument.gmProgram { player.setKeysProgram(p) }
         applyVolumes()
@@ -113,6 +153,8 @@ final class JamModel: ObservableObject {
         timer?.invalidate()
         timer = nil
         countInBeat = nil
+        pendingLick = nil
+        stopLick()
         player.stopBacking()
     }
 
@@ -173,9 +215,90 @@ final class JamModel: ObservableObject {
             currentBeat = posBeat - entry.start
         }
 
+        if sub == 0, beat % BackingStyle.beatsPerBar == 0 { onBarStart(bar: beat / BackingStyle.beatsPerBar) }
+        if chordStarts, tab == .guide, playGuideLine, guideLine.indices.contains(index) {
+            player.lead(guideLine[index], duration: Double(entry.beats) * 60 / bpm * 0.95, vibrato: true, velocity: 92)
+        }
+
         playDrums(s, slot: slot, loopStart: sub == 0 && posBeat == 0)
         playBass(s, slot: slot, chord: entry.chord, chordStarts: chordStarts)
         playComp(s, slot: slot, midi: entry.midi)
+    }
+
+    // MARK: 乐句示范
+
+    /// 试听一个乐句。伴奏在放时，从下一小节的第一拍开始
+    func playLick(_ lick: Lick, notes: [PlacedLickNote]) {
+        selectedLickID = lick.id
+        if isPlaying {
+            pendingLick = (lick.id, notes)
+        } else {
+            schedule(lick.id, notes)
+        }
+    }
+
+    /// 打开 / 关掉某个乐句的问答模式（需要伴奏在放）
+    func toggleCallResponse(_ lick: Lick, notes: [PlacedLickNote], chordModel: PracticeModel) {
+        if callLickID == lick.id {
+            callLickID = nil
+            callNotes = nil
+            return
+        }
+        selectedLickID = lick.id
+        callLickID = lick.id
+        callNotes = notes
+        if !isPlaying { start(chordModel: chordModel) }
+    }
+
+    func clearCallResponse() {
+        callLickID = nil
+        callNotes = nil
+    }
+
+    func stopLick() {
+        lickToken += 1
+        lickStep = nil
+        playingLickID = nil
+        player.stopLead()
+    }
+
+    private func onBarStart(bar: Int) {
+        if let p = pendingLick {
+            pendingLick = nil
+            schedule(p.id, p.notes)
+        } else if let notes = callNotes, let id = callLickID, tab == .licks, bar % 4 == 0 {
+            schedule(id, notes)
+        }
+    }
+
+    private func schedule(_ id: String, _ notes: [PlacedLickNote]) {
+        stopLick()
+        let token = lickToken
+        playingLickID = id
+        let spb = 60.0 / bpm
+        let swing = isPlaying && style.swing
+        /// 摇摆时，反拍的八分音符往后推到三连音的第三份
+        func time(_ beat: Double) -> Double {
+            let whole = beat.rounded(.down)
+            let frac = beat - whole
+            return (whole + (swing && abs(frac - 0.5) < 0.01 ? 2.0 / 3 : frac)) * spb
+        }
+        for (i, n) in notes.enumerated() {
+            DispatchQueue.main.asyncAfter(deadline: .now() + time(n.startBeat)) { [weak self] in
+                guard let self, self.lickToken == token else { return }
+                self.lickStep = i
+                guard let midi = n.midi else { return }
+                let duration = max(time(n.startBeat + n.beats) - time(n.startBeat), 0.08) * 0.97
+                self.player.lead(midi, duration: duration, bend: n.technique.bendSemitones,
+                                 vibrato: n.technique.hasVibrato, velocity: n.technique.isLegato ? 72 : 100)
+            }
+        }
+        let end = time((notes.last?.startBeat ?? 0) + (notes.last?.beats ?? 0))
+        DispatchQueue.main.asyncAfter(deadline: .now() + end) { [weak self] in
+            guard let self, self.lickToken == token else { return }
+            self.lickStep = nil
+            self.playingLickID = nil
+        }
     }
 
     private func playDrums(_ s: BackingStyle, slot: Int, loopStart: Bool) {

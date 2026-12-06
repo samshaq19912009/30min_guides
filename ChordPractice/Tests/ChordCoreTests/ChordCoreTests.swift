@@ -420,5 +420,65 @@ struct ChordCoreTests {
         #expect(notes.map(\.degree.label) == ["R", "5", "R", "♭3", "5"])
         #expect(notes.map(\.stringNumber) == [5, 4, 3, 2, 1])
     }
+
+    /// 乐句：每个音（包括推弦推到的音）都在对应的布鲁斯音阶里，不超过 2 小节，12 个调都放得下
+    @Test func licksStayInScale() {
+        for lick in Lick.all {
+            #expect(lick.totalBeats > 0 && lick.totalBeats <= 8, "\(lick.id) 长度 \(lick.totalBeats)")
+            for pc in 0..<12 {
+                let scale = PentatonicScale(tonicPitchClass: pc, type: lick.type, includeBlueNote: true)
+                let pcs = Set(scale.degrees.map(\.note.pitchClass))
+                let core = Set(PentatonicScale(tonicPitchClass: pc, type: lick.type).degrees.map(\.note.pitchClass))
+                let placed = lick.placed(tonicPitchClass: pc)
+                for n in placed {
+                    guard let note = n.note else { continue }
+                    #expect((0...PentatonicScale.maxFret).contains(note.fret), "\(lick.id) in \(pc): fret \(note.fret)")
+                    #expect((lick.usesBlueNote ? pcs : core).contains(note.midi % 12), "\(lick.id) in \(pc): \(n.tabText)")
+                    let bend = n.technique.bendSemitones
+                    if bend > 0 { #expect(core.contains((note.midi + bend) % 12), "\(lick.id) bend \(n.tabText)") }
+                }
+            }
+        }
+        #expect(!Lick.licks(for: .minor).isEmpty && !Lick.licks(for: .major).isEmpty)
+        // A 小调的 4 推 5：3 弦 7 品推到 9 品
+        let bend = Lick.all.first { $0.id == "m-bend45" }!.placed(tonicPitchClass: 9)[0]
+        #expect(bend.tabText == "7b9")
+        #expect(bend.label == "4↗5")
+    }
+
+    /// 引导音线：ii–V–I 里 3、7 音的经典连接 F → F → E 和 C → B → B
+    @Test func guideToneLinesForTwoFiveOne() {
+        let c = MusicKey(tonicPitchClass: 0, mode: .major)
+        let chords = [ProgressionStep.min7(1), .dom7(4), ProgressionStep(0, seventh: .major7)]
+            .map { c.chord(for: $0, sevenths: true) }
+        #expect(chords.map(\.name) == ["Dm7", "G7", "Cmaj7"])
+        let lines = GuideTones.lines(for: chords)
+        #expect(lines.count == 2)
+        #expect(lines[0].notes.map(\.tone.note.description) == ["F", "F", "E"])
+        #expect(lines[1].notes.map(\.tone.note.description) == ["C", "B", "B"])
+        for line in lines {
+            #expect(line.notes.compactMap(\.motion).allSatisfy { abs($0) <= 2 })
+            #expect(line.notes.allSatisfy { $0.note.midi == $0.midi })
+        }
+    }
+
+    /// 每个模板都能生成两条线，而且每个音都是对应和弦的三音、五音或七音
+    @Test func guideToneLinesForAllTemplates() {
+        for mode in KeyMode.allCases {
+            let key = MusicKey(tonicPitchClass: 7, mode: mode)
+            for t in ProgressionTemplate.all(for: mode) {
+                let chords = t.steps.map { key.chord(for: $0, sevenths: t.forcesSevenths) }
+                let lines = GuideTones.lines(for: chords)
+                #expect(lines.count == 2, "\(t.id)")
+                for line in lines {
+                    #expect(line.notes.count == chords.count)
+                    for g in line.notes {
+                        #expect(["三音", "五音", "七音"].contains(g.tone.role))
+                        #expect(g.chord.pitchClasses.contains(g.midi % 12))
+                    }
+                }
+            }
+        }
+    }
 }
 

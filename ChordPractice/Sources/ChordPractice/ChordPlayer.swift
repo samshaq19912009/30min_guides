@@ -23,6 +23,10 @@ final class ChordPlayer {
     private let drums = AVAudioUnitSampler()
     private let bass = AVAudioUnitSampler()
     private let keys = AVAudioUnitSampler()
+    /// 独奏（乐句示范、引导音线）：单独一个采样器，推弦 / 揉弦的弯音不影响伴奏
+    private let lead = AVAudioUnitSampler()
+    private var leadNote: UInt8?
+    private var leadID = 0
     private var backingLoaded = false
     private var keysProgram: UInt8?
     private var bassRinging: UInt8?
@@ -37,7 +41,7 @@ final class ChordPlayer {
         "/System/Library/Components/CoreAudio.component/Contents/Resources/gs_instruments.dls")
 
     init() {
-        for node in [guitar, click, drums, bass, keys] {
+        for node in [guitar, click, drums, bass, keys, lead] {
             engine.attach(node)
             engine.connect(node, to: engine.mainMixerNode, format: nil)
         }
@@ -48,6 +52,9 @@ final class ChordPlayer {
             try? guitar.loadSoundBankInstrument(at: Self.soundBank, program: 25,
                                                 bankMSB: UInt8(kAUSampler_DefaultMelodicBankMSB),
                                                 bankLSB: UInt8(kAUSampler_DefaultBankLSB))
+            try? lead.loadSoundBankInstrument(at: Self.soundBank, program: 25,
+                                              bankMSB: UInt8(kAUSampler_DefaultMelodicBankMSB),
+                                              bankLSB: UInt8(kAUSampler_DefaultBankLSB))
             try? click.loadSoundBankInstrument(at: Self.soundBank, program: 0,
                                                bankMSB: UInt8(kAUSampler_DefaultPercussionBankMSB),
                                                bankLSB: UInt8(kAUSampler_DefaultBankLSB))
@@ -58,6 +65,7 @@ final class ChordPlayer {
     func load(_ source: SoundSource) throws {
         stopRinging()
         try Self.load(source, into: guitar)
+        try? Self.load(source, into: lead)
         ensureRunning()
     }
 
@@ -231,7 +239,56 @@ final class ChordPlayer {
         keysRinging = []
     }
 
+    // MARK: 独奏
+
+    /// 弹一个独奏音。bend = 推高几个半音（GM 音色的弯音范围是 ±2 个半音）
+    func lead(_ midi: Int, duration: Double, bend: Int = 0, vibrato: Bool = false, velocity: Int = 100) {
+        ensureRunning()
+        if let old = leadNote { lead.stopNote(old, onChannel: 0) }
+        lead.sendPitchBend(8192, onChannel: 0)
+        let n = UInt8(clamping: midi)
+        lead.startNote(n, withVelocity: UInt8(clamping: velocity), onChannel: 0)
+        leadNote = n
+        leadID += 1
+        let id = leadID
+
+        let bendTarget = min(8192 + bend * 4096, 16383)
+        if bend > 0 {
+            let ramp = min(0.16, duration * 0.4)
+            for k in 1...6 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + ramp * Double(k) / 6) { [weak self] in
+                    guard let self, self.leadID == id else { return }
+                    self.lead.sendPitchBend(UInt16(8192 + (bendTarget - 8192) * k / 6), onChannel: 0)
+                }
+            }
+        }
+        if vibrato {
+            var t = max(duration * 0.3, bend > 0 ? 0.2 : 0)
+            while t < duration - 0.03 {
+                let offset = Int(sin(2 * Double.pi * 5.5 * t) * 650)
+                let value = UInt16(clamping: min(max(bendTarget + offset, 0), 16383))
+                DispatchQueue.main.asyncAfter(deadline: .now() + t) { [weak self] in
+                    guard let self, self.leadID == id else { return }
+                    self.lead.sendPitchBend(value, onChannel: 0)
+                }
+                t += 0.035
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + duration) { [weak self] in
+            guard let self, self.leadID == id else { return }
+            self.stopLead()
+        }
+    }
+
+    func stopLead() {
+        if let old = leadNote { lead.stopNote(old, onChannel: 0) }
+        leadNote = nil
+        leadID += 1
+        lead.sendPitchBend(8192, onChannel: 0)
+    }
+
     func stopBacking() {
+        stopLead()
         if let old = bassRinging { bass.stopNote(old, onChannel: 0) }
         bassRinging = nil
         bassID += 1
