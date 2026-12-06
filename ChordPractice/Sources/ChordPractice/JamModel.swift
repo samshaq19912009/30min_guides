@@ -1,0 +1,239 @@
+import SwiftUI
+import ChordCore
+
+/// 伴奏里弹和弦的乐器
+enum CompInstrument: String, CaseIterable, Identifiable {
+    case guitar, piano, electricPiano, organ
+    var id: String { rawValue }
+    var displayName: String {
+        switch self {
+        case .guitar: return "吉他"
+        case .piano: return "钢琴"
+        case .electricPiano: return "电钢琴"
+        case .organ: return "风琴"
+        }
+    }
+    var gmProgram: UInt8? {
+        switch self {
+        case .guitar: return nil
+        case .piano: return 0
+        case .electricPiano: return 4
+        case .organ: return 16
+        }
+    }
+}
+
+/// 即兴 Solo 页面：放一个“乐队伴奏”（鼓 + 贝斯 + 和弦），按“和弦进行”页面的进行循环
+@MainActor
+final class JamModel: ObservableObject {
+    // MARK: 伴奏设置
+    @Published private(set) var styleID = BackingStyle.all[0].id
+    @Published var bpm: Double = Double(BackingStyle.all[0].suggestedBPM) { didSet { if isPlaying { scheduleTimer() } } }
+    @Published var countIn = true
+    @Published var drumsVolume: Double = 0.8 { didSet { applyVolumes() } }
+    @Published var bassVolume: Double = 0.85 { didSet { applyVolumes() } }
+    @Published var compVolume: Double = 0.6 { didSet { applyVolumes() } }
+    @Published var compInstrument: CompInstrument = .guitar {
+        didSet {
+            player.stopBacking()
+            if let p = compInstrument.gmProgram { player.setKeysProgram(p) }
+        }
+    }
+
+    // MARK: Solo 指南
+    @Published var scaleChoiceID: String?
+    /// nil = 整个指板
+    @Published var position: Int? = 0
+    @Published var showNoteNames = true
+    /// 没在播放时，点进行里的某个和弦来看它的和弦音
+    @Published var selectedChordIndex = 0
+
+    // MARK: 播放状态
+    @Published private(set) var isPlaying = false
+    @Published private(set) var countInBeat: Int?
+    @Published private(set) var currentChordIndex = 0
+    /// 当前和弦里的第几拍
+    @Published private(set) var currentBeat = 0
+
+    private let player = ChordPlayer.shared
+    private var timer: Timer?
+    private var tick = 0
+    private var countInTicks = 0
+    /// 播放开始时抓下来的进行：和弦、按法音高、占几拍
+    private var timeline: [(chord: Chord, midi: [Int], beats: Int, start: Int)] = []
+    private var totalBeats = 0
+
+    static let ticksPerBeat = 12
+
+    var style: BackingStyle { BackingStyle.all.first { $0.id == styleID } ?? BackingStyle.all[0] }
+
+    func select(_ s: BackingStyle) {
+        guard s.id != styleID else { return }
+        styleID = s.id
+        bpm = Double(s.suggestedBPM)
+    }
+
+    /// 界面上要显示哪个和弦的和弦音
+    var displayedChordIndex: Int { isPlaying ? currentChordIndex : selectedChordIndex }
+
+    func choice(in guide: SoloGuide) -> SoloScaleChoice {
+        let all = guide.choices
+        return all.first { $0.id == scaleChoiceID } ?? all[0]
+    }
+
+    // MARK: 播放
+
+    func togglePlay(chordModel: PracticeModel) { isPlaying ? stop() : start(chordModel: chordModel) }
+
+    func start(chordModel: PracticeModel) {
+        var start = 0
+        timeline = chordModel.chords.indices.compactMap { i in
+            guard let v = chordModel.voicing(at: i) else { return nil }
+            let beats = max(1, Int((chordModel.length(at: i) * Double(BackingStyle.beatsPerBar)).rounded()))
+            defer { start += beats }
+            return (chordModel.chords[i], v.midiNotes.sorted(), beats, start)
+        }
+        totalBeats = start
+        guard !timeline.isEmpty else { return }
+        player.prepareBacking()
+        if let p = compInstrument.gmProgram { player.setKeysProgram(p) }
+        applyVolumes()
+        isPlaying = true
+        tick = 0
+        countInTicks = countIn ? BackingStyle.beatsPerBar * Self.ticksPerBeat : 0
+        currentChordIndex = 0
+        currentBeat = 0
+        countInBeat = nil
+        step()
+        scheduleTimer()
+    }
+
+    func stop() {
+        isPlaying = false
+        timer?.invalidate()
+        timer = nil
+        countInBeat = nil
+        player.stopBacking()
+    }
+
+    private func applyVolumes() {
+        player.setBackingVolumes(drums: drumsVolume, bass: bassVolume, keys: compVolume)
+    }
+
+    private func scheduleTimer() {
+        timer?.invalidate()
+        let t = Timer(timeInterval: 60.0 / bpm / Double(Self.ticksPerBeat), repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.step() }
+        }
+        RunLoop.main.add(t, forMode: .common)
+        timer = t
+    }
+
+    /// 每个格子在一拍里的第几个 1/12 拍（摇摆时反拍往后推）
+    private var slotTicks: [Int] {
+        switch (style.subdivision, style.swing) {
+        case (4, false): return [0, 3, 6, 9]
+        case (4, true): return [0, 4, 6, 10]
+        case (_, false): return [0, 6]
+        case (_, true): return [0, 8]
+        }
+    }
+
+    private var secondsPerSlot: Double { 60.0 / bpm / Double(style.subdivision) }
+
+    private func step() {
+        guard isPlaying else { return }
+        let t = tick
+        tick += 1
+
+        // 预备拍：一小节木鱼
+        if t < countInTicks {
+            if t % Self.ticksPerBeat == 0 {
+                let beat = t / Self.ticksPerBeat
+                countInBeat = BackingStyle.beatsPerBar - beat
+                player.tick(accent: beat == 0)
+            }
+            return
+        }
+        if countInBeat != nil { countInBeat = nil }
+
+        let local = t - countInTicks
+        let beat = local / Self.ticksPerBeat
+        guard let sub = slotTicks.firstIndex(of: local % Self.ticksPerBeat) else { return }
+        let s = style
+        let slot = (beat % BackingStyle.beatsPerBar) * s.subdivision + sub
+
+        // 现在轮到哪个和弦
+        let posBeat = beat % totalBeats
+        let index = timeline.lastIndex { $0.start <= posBeat } ?? 0
+        let entry = timeline[index]
+        let chordStarts = sub == 0 && posBeat == entry.start
+        if sub == 0 {
+            if currentChordIndex != index { currentChordIndex = index }
+            currentBeat = posBeat - entry.start
+        }
+
+        playDrums(s, slot: slot, loopStart: sub == 0 && posBeat == 0)
+        playBass(s, slot: slot, chord: entry.chord, chordStarts: chordStarts)
+        playComp(s, slot: slot, midi: entry.midi)
+    }
+
+    private func playDrums(_ s: BackingStyle, slot: Int, loopStart: Bool) {
+        guard drumsVolume > 0 else { return }
+        for hit in s.drums where hit.slot == slot {
+            player.drum(hit.voice.midi, velocity: hit.velocity)
+        }
+        // 每次从头循环时敲一下镲，提醒你“回到第一个和弦了”
+        if loopStart { player.drum(DrumVoice.crash.midi, velocity: 100) }
+    }
+
+    private func playBass(_ s: BackingStyle, slot: Int, chord: Chord, chordStarts: Bool) {
+        guard bassVolume > 0 else { return }
+        if let hit = s.bass.first(where: { $0.slot == slot }) {
+            player.playBass(chord.bassMIDI(hit.tone), velocity: hit.slot == 0 ? 105 : 92,
+                            duration: Double(hit.length) * secondsPerSlot * 0.92)
+        } else if chordStarts,
+                  let held = s.bass.last(where: { $0.slot < slot }), held.slot + held.length > slot {
+            // 小节中间换和弦，而贝斯正在延长上一个音：换成新和弦的音
+            let remaining = held.slot + held.length - slot
+            player.playBass(chord.bassMIDI(held.tone), velocity: 95,
+                            duration: Double(remaining) * secondsPerSlot * 0.92)
+        }
+    }
+
+    private func playComp(_ s: BackingStyle, slot: Int, midi: [Int]) {
+        guard compVolume > 0, !midi.isEmpty else { return }
+        let onKeys = compInstrument.gmProgram != nil
+        switch s.comp {
+        case .strum:
+            guard let p = s.compPattern else { return }
+            let stroke = p.strokes[slot % p.strokes.count]
+            switch stroke {
+            case .down(let accent), .up(let accent):
+                let up: Bool
+                if case .up = stroke { up = true } else { up = false }
+                if onKeys {
+                    let notes = up ? Array(midi.suffix(3)) : midi
+                    player.playKeys(notes, velocity: accent ? 100 : (up ? 62 : 80),
+                                    duration: secondsPerSlot * (up ? 0.9 : 1.8))
+                } else {
+                    player.stroke(midi, up: up, accent: accent, gain: compVolume * 1.2)
+                }
+            case .mute:
+                if !onKeys { player.chuck(midi) }
+            case .miss:
+                break
+            }
+        case .arpeggio:
+            // 1 2 3 4 5 4 3 2：从低音往上再回来
+            let order = [0, 1, 2, 3, 4, 3, 2, 1]
+            let i = min(order[slot % order.count], midi.count - 1)
+            if onKeys {
+                player.playKeys([midi[i]], velocity: i == 0 ? 85 : 70, duration: secondsPerSlot * 2.5)
+            } else {
+                player.pluck(midi[i], duration: secondsPerSlot * 3,
+                             velocity: Int(Double(i == 0 ? 95 : 80) * min(compVolume * 1.3, 1.2)))
+            }
+        }
+    }
+}

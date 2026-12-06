@@ -2,13 +2,14 @@ import SwiftUI
 
 /// App 里的各个练习模块
 enum AppSection: String, CaseIterable, Identifiable {
-    case chords, strumming, pentatonic, caged
+    case chords, jam, strumming, pentatonic, caged
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .chords: return "和弦进行"
+        case .jam: return "即兴 Solo"
         case .strumming: return "扫弦节奏"
         case .pentatonic: return "五声音阶"
         case .caged: return "CAGED 大调音阶"
@@ -18,6 +19,7 @@ enum AppSection: String, CaseIterable, Identifiable {
     var icon: String {
         switch self {
         case .chords: return "square.grid.3x3"
+        case .jam: return "guitars"
         case .strumming: return "arrow.up.arrow.down"
         case .pentatonic: return "point.3.connected.trianglepath.dotted"
         case .caged: return "rectangle.split.3x1"
@@ -27,6 +29,7 @@ enum AppSection: String, CaseIterable, Identifiable {
     var subtitle: String {
         switch self {
         case .chords: return "和弦进行 · 按法 · 节拍"
+        case .jam: return "乐队伴奏 · 音阶 · 目标音"
         case .strumming: return "节奏型 · 切音 · Shuffle"
         case .pentatonic: return "大调 / 小调 · 五个把位 · 模进"
         case .caged: return "五个和弦形状 · 音阶指型"
@@ -36,9 +39,10 @@ enum AppSection: String, CaseIterable, Identifiable {
     var shortcut: KeyEquivalent {
         switch self {
         case .chords: return "1"
-        case .strumming: return "2"
-        case .pentatonic: return "3"
-        case .caged: return "4"
+        case .jam: return "2"
+        case .strumming: return "3"
+        case .pentatonic: return "4"
+        case .caged: return "5"
         }
     }
 }
@@ -54,6 +58,7 @@ struct RootView: View {
     @EnvironmentObject private var scaleModel: ScaleModel
     @EnvironmentObject private var strumModel: StrumModel
     @EnvironmentObject private var cagedModel: CagedModel
+    @EnvironmentObject private var jamModel: JamModel
 
     var body: some View {
         // 不用 NavigationSplitView / List：它们底层是 AppKit 的分栏视图和表格，
@@ -73,6 +78,7 @@ struct RootView: View {
             if scaleModel.isPlaying { scaleModel.stop() }
             if strumModel.isPlaying { strumModel.stop() }
             if cagedModel.isPlaying { cagedModel.stop() }
+            if jamModel.isPlaying { jamModel.stop() }
         }
     }
 
@@ -80,6 +86,7 @@ struct RootView: View {
     private var detail: some View {
         switch appState.section {
         case .chords: ContentView()
+        case .jam: JamView()
         case .strumming: StrumView()
         case .pentatonic: ScalePracticeView()
         case .caged: CagedView()

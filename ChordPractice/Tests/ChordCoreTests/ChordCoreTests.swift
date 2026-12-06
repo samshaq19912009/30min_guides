@@ -345,4 +345,71 @@ struct ChordCoreTests {
             }
         }
     }
+
+    /// 伴奏风格：鼓谱、贝斯谱长度正确，扫弦节奏型和格子数对得上
+    @Test func backingStylesAreConsistent() {
+        for style in BackingStyle.all {
+            #expect(!style.drums.isEmpty)
+            #expect(style.drums.allSatisfy { $0.slot < style.slotsPerBar })
+            #expect(style.bass.allSatisfy { $0.slot + $0.length <= style.slotsPerBar })
+            if case .strum = style.comp {
+                let p = style.compPattern
+                #expect(p != nil)
+                #expect(p?.subdivision == style.subdivision)
+                #expect(p?.beatsPerBar == BackingStyle.beatsPerBar)
+            }
+        }
+        let shuffle = BackingStyle.all.first { $0.id == "shuffle" }!
+        #expect(shuffle.bass.map(\.tone) == [.root, .third, .fifth, .sixth, .seventh, .sixth, .fifth, .third])
+        let ballad = BackingStyle.all.first { $0.id == "ballad" }!
+        #expect(ballad.bass.map(\.length) == [4, 4])
+        let funk = BackingStyle.all.first { $0.id == "funk" }!
+        #expect(funk.bass.map(\.slot) == [0, 3, 6, 10, 12, 14])
+    }
+
+    /// 贝斯音高：A7 的 Boogie = A C# E F# G
+    @Test func bassNotes() {
+        let a7 = Chord(root: NoteName("A")!, quality: .dominant7)
+        #expect(a7.bassMIDI(.root) == 33)
+        #expect([BassTone.third, .fifth, .sixth, .seventh].map { a7.bassMIDI($0) } == [37, 40, 42, 43])
+        let e = Chord(root: NoteName("E")!, quality: .minor)
+        #expect(e.bassMIDI(.root) == 28)
+        #expect(e.bassMIDI(.third) == 31)
+    }
+
+    /// Solo 指南：大调用大调五声，布鲁斯用小调布鲁斯音阶，小调用小调五声
+    @Test func soloScaleChoices() {
+        let g = MusicKey(tonicPitchClass: 7, mode: .major)
+        let pop = ProgressionTemplate.all(for: .major).first { $0.id == "pop" }!
+        let popGuide = SoloGuide(key: g, chords: pop.steps.map { g.chord(for: $0, sevenths: false) })
+        #expect(!popGuide.isBlues)
+        #expect(popGuide.choices[0].scale.name == "G 大调五声")
+        // D 和弦的三音 F# 不在 G 大调五声里
+        let d = popGuide.chords.first { $0.name == "D" }!
+        #expect(popGuide.tonesOutside(d, scale: popGuide.choices[0].scale).map(\.note.description) == ["F#"])
+
+        let a = MusicKey(tonicPitchClass: 9, mode: .major)
+        let blues = ProgressionTemplate.all(for: .major).first { $0.id == "blues" }!
+        let bluesGuide = SoloGuide(key: a, chords: blues.steps.map { a.chord(for: $0, sevenths: true) })
+        #expect(bluesGuide.isBlues)
+        #expect(bluesGuide.choices[0].scale.name == "A 小调布鲁斯音阶")
+        let a7 = bluesGuide.chords[0]
+        #expect(bluesGuide.tip(for: a7, scale: bluesGuide.choices[0].scale).contains("推弦"))
+
+        let am = MusicKey(tonicPitchClass: 9, mode: .minor)
+        #expect(SoloGuide(key: am, chords: am.diatonicChords(sevenths: false)).choices[0].scale.name == "A 小调五声")
+    }
+
+    /// 指板上的和弦音标签相对和弦：C 和弦里 E 标成 3
+    @Test func chordTonesOnNeck() {
+        let key = MusicKey(tonicPitchClass: 0, mode: .major)
+        let c = key.diatonicChords(sevenths: false)[0]
+        let notes = SoloGuide(key: key, chords: [c]).chordTonesOnNeck(c)
+        #expect(notes.allSatisfy { c.pitchClasses.contains($0.midi % 12) })
+        let lowE = notes.first { $0.stringIndex == 0 && $0.fret == 0 }!
+        #expect(lowE.degree.label == "3")
+        let c8 = notes.first { $0.stringIndex == 0 && $0.fret == 8 }!
+        #expect(c8.isRoot)
+    }
 }
+

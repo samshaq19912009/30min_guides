@@ -9,6 +9,7 @@ struct ChordPracticeApp: App {
     @StateObject private var scaleModel = ScaleModel()
     @StateObject private var strumModel = StrumModel()
     @StateObject private var cagedModel = CagedModel()
+    @StateObject private var jamModel = JamModel()
     @StateObject private var soundLibrary = SoundLibrary()
 
     var body: some Scene {
@@ -19,6 +20,7 @@ struct ChordPracticeApp: App {
                 .environmentObject(scaleModel)
                 .environmentObject(strumModel)
                 .environmentObject(cagedModel)
+                .environmentObject(jamModel)
                 .environmentObject(soundLibrary)
                 .task { soundLibrary.start() }
         }
@@ -31,7 +33,7 @@ struct ChordPracticeApp: App {
                     .keyboardShortcut(.space, modifiers: [])
                 Button("重新生成和弦进行") { model.regenerate() }
                     .keyboardShortcut("r", modifiers: .command)
-                    .disabled(appState.section != .chords)
+                    .disabled(appState.section != .chords && appState.section != .jam)
                 Divider()
                 ForEach(AppSection.allCases) { section in
                     Button(section.title) { appState.section = section }
@@ -44,6 +46,7 @@ struct ChordPracticeApp: App {
     private var isPlaying: Bool {
         switch appState.section {
         case .chords: return model.isPlaying
+        case .jam: return jamModel.isPlaying
         case .strumming: return strumModel.isPlaying
         case .pentatonic: return scaleModel.isPlaying
         case .caged: return cagedModel.isPlaying
@@ -53,6 +56,7 @@ struct ChordPracticeApp: App {
     private func togglePlay() {
         switch appState.section {
         case .chords: model.togglePlay()
+        case .jam: jamModel.togglePlay(chordModel: model)
         case .strumming: strumModel.togglePlay(chordModel: model)
         case .pentatonic: scaleModel.togglePlay()
         case .caged: cagedModel.togglePlay()

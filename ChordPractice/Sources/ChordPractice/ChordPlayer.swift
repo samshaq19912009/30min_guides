@@ -19,6 +19,16 @@ final class ChordPlayer {
     private let engine = AVAudioEngine()
     private let guitar = AVAudioUnitSampler()
     private let click = AVAudioUnitSampler()
+    // 伴奏乐队（即兴 Solo 页面用）：鼓、贝斯、键盘
+    private let drums = AVAudioUnitSampler()
+    private let bass = AVAudioUnitSampler()
+    private let keys = AVAudioUnitSampler()
+    private var backingLoaded = false
+    private var keysProgram: UInt8?
+    private var bassRinging: UInt8?
+    private var bassID = 0
+    private var keysRinging: [UInt8] = []
+    private var keysID = 0
     private var ringing: [UInt8] = []
     private var strumID = 0
 
@@ -27,10 +37,10 @@ final class ChordPlayer {
         "/System/Library/Components/CoreAudio.component/Contents/Resources/gs_instruments.dls")
 
     init() {
-        engine.attach(guitar)
-        engine.attach(click)
-        engine.connect(guitar, to: engine.mainMixerNode, format: nil)
-        engine.connect(click, to: engine.mainMixerNode, format: nil)
+        for node in [guitar, click, drums, bass, keys] {
+            engine.attach(node)
+            engine.connect(node, to: engine.mainMixerNode, format: nil)
+        }
         try? engine.start()
 
         if FileManager.default.fileExists(atPath: Self.soundBank.path) {
@@ -95,7 +105,7 @@ final class ChordPlayer {
     }
 
     /// 扫弦节奏型里的一下：下扫从低音弦到高音弦；上扫主要扫高音的四根弦，力度轻一些
-    func stroke(_ midiNotes: [Int], up: Bool, accent: Bool) {
+    func stroke(_ midiNotes: [Int], up: Bool, accent: Bool, gain: Double = 1) {
         ensureRunning()
         stopRinging()
         strumID += 1
@@ -105,7 +115,7 @@ final class ChordPlayer {
         ringing = notes
         let base = accent ? 112 : (up ? 72 : 90)
         for (i, note) in notes.enumerated() {
-            let velocity = UInt8(clamping: base - i * 3)
+            let velocity = UInt8(clamping: Int(Double(base - i * 3) * gain))
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.011 * Double(i)) { [weak self] in
                 guard let self, self.strumID == id else { return }
                 self.guitar.startNote(note, withVelocity: velocity, onChannel: 0)
@@ -129,11 +139,11 @@ final class ChordPlayer {
     }
 
     /// 弹单个音（音阶练习用）
-    func pluck(_ midi: Int, duration: Double = 0.9) {
+    func pluck(_ midi: Int, duration: Double = 0.9, velocity: Int = 100) {
         ensureRunning()
         let note = UInt8(clamping: midi)
         guitar.stopNote(note, onChannel: 0)
-        guitar.startNote(note, withVelocity: 100, onChannel: 0)
+        guitar.startNote(note, withVelocity: UInt8(clamping: velocity), onChannel: 0)
         DispatchQueue.main.asyncAfter(deadline: .now() + duration) { [weak self] in
             self?.guitar.stopNote(note, onChannel: 0)
         }
@@ -147,6 +157,87 @@ final class ChordPlayer {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
             self?.click.stopNote(note, onChannel: 9)
         }
+    }
+
+    // MARK: 伴奏乐队
+
+    /// 第一次用伴奏时才加载鼓和贝斯的音色（GM 音色库）
+    func prepareBacking() {
+        ensureRunning()
+        guard !backingLoaded, FileManager.default.fileExists(atPath: Self.soundBank.path) else { return }
+        backingLoaded = true
+        try? drums.loadSoundBankInstrument(at: Self.soundBank, program: 0,
+                                           bankMSB: UInt8(kAUSampler_DefaultPercussionBankMSB),
+                                           bankLSB: UInt8(kAUSampler_DefaultBankLSB))
+        // 33 = Electric Bass (finger)
+        try? bass.loadSoundBankInstrument(at: Self.soundBank, program: 33,
+                                          bankMSB: UInt8(kAUSampler_DefaultMelodicBankMSB),
+                                          bankLSB: UInt8(kAUSampler_DefaultBankLSB))
+    }
+
+    /// 键盘伴奏用哪个 GM 音色（0 = 钢琴，4 = 电钢琴，16 = 风琴）
+    func setKeysProgram(_ program: UInt8) {
+        guard keysProgram != program else { return }
+        stopKeys()
+        try? Self.load(.generalMIDI(program), into: keys)
+        keysProgram = program
+    }
+
+    func setBackingVolumes(drums d: Double, bass b: Double, keys k: Double) {
+        drums.volume = Float(d)
+        bass.volume = Float(b)
+        keys.volume = Float(k)
+    }
+
+    func drum(_ note: Int, velocity: Int) {
+        let n = UInt8(clamping: note)
+        drums.startNote(n, withVelocity: UInt8(clamping: velocity), onChannel: 9)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+            self?.drums.stopNote(n, onChannel: 9)
+        }
+    }
+
+    /// 贝斯：同一时间只响一个音
+    func playBass(_ midi: Int, velocity: Int = 100, duration: Double) {
+        if let old = bassRinging { bass.stopNote(old, onChannel: 0) }
+        let n = UInt8(clamping: midi)
+        bass.startNote(n, withVelocity: UInt8(clamping: velocity), onChannel: 0)
+        bassRinging = n
+        bassID += 1
+        let id = bassID
+        DispatchQueue.main.asyncAfter(deadline: .now() + duration) { [weak self] in
+            guard let self, self.bassID == id else { return }
+            self.bass.stopNote(n, onChannel: 0)
+            self.bassRinging = nil
+        }
+    }
+
+    /// 键盘：按下一组音，持续 duration 秒（下一次按下时先松开上一组）
+    func playKeys(_ midiNotes: [Int], velocity: Int, duration: Double) {
+        stopKeys()
+        let notes = midiNotes.map { UInt8(clamping: $0) }
+        for n in notes { keys.startNote(n, withVelocity: UInt8(clamping: velocity), onChannel: 0) }
+        keysRinging = notes
+        keysID += 1
+        let id = keysID
+        DispatchQueue.main.asyncAfter(deadline: .now() + duration) { [weak self] in
+            guard let self, self.keysID == id else { return }
+            self.stopKeys()
+        }
+    }
+
+    private func stopKeys() {
+        for n in keysRinging { keys.stopNote(n, onChannel: 0) }
+        keysRinging = []
+    }
+
+    func stopBacking() {
+        if let old = bassRinging { bass.stopNote(old, onChannel: 0) }
+        bassRinging = nil
+        bassID += 1
+        stopKeys()
+        keysID += 1
+        stopRinging()
     }
 
     func stopRinging() {

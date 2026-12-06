@@ -14,6 +14,8 @@ struct FretboardView: View {
     let label: (FretNote) -> String
     var fretCount: Int { PentatonicScale.maxFret }
     var onTap: ((FretNote) -> Void)? = nil
+    /// 自定义实心圆的颜色（返回 nil 用默认配色）
+    var fill: ((FretNote) -> Color?)? = nil
 
     var body: some View {
         GeometryReader { proxy in
@@ -110,8 +112,8 @@ struct FretboardView: View {
         // 当前把位：实心圆
         for n in notes {
             let c = geo.center(n)
-            let fill: Color = n.isRoot ? .accentColor
-                : (n.degree.isBlue ? .purple : (emphasized.contains(n) ? .teal : ink.opacity(0.8)))
+            let fill: Color = self.fill?(n) ?? (n.isRoot ? .accentColor
+                : (n.degree.isBlue ? .purple : (emphasized.contains(n) ? .teal : ink.opacity(0.8))))
             ctx.fill(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2)), with: .color(fill))
             let text = label(n)
             ctx.draw(Text(text).font(.system(size: r * (text.count > 1 ? 0.8 : 0.95), weight: .bold))
