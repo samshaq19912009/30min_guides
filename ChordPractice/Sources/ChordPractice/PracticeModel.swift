@@ -26,6 +26,8 @@ final class PracticeModel: ObservableObject {
     @Published private(set) var isPlaying = false
     @Published private(set) var currentIndex = 0
     @Published private(set) var currentBeat = 0
+    /// 没在播放时，指板上显示哪个和弦（最后点的那个）
+    @Published var focusIndex = 0
 
     // MARK: 结果
     @Published private(set) var steps: [ProgressionStep] = []
@@ -92,7 +94,14 @@ final class PracticeModel: ObservableObject {
         GuitarChords.preferredVoicing(for: chord, style: voicingStyle)
     }
 
+    /// 指板上显示的和弦：播放时跟着走，不播放时是最后点的那个
+    var displayedIndex: Int {
+        let i = isPlaying ? currentIndex : focusIndex
+        return min(max(i, 0), max(steps.count - 1, 0))
+    }
+
     func cycleVoicing(at index: Int) {
+        focusIndex = index
         let count = voicings(at: index).count
         guard count > 1 else { return }
         voicingChoice[index] = (choice(at: index) + 1) % count
@@ -108,11 +117,13 @@ final class PracticeModel: ObservableObject {
             steps = template?.steps ?? []
         }
         voicingChoice = [:]
+        focusIndex = 0
         currentIndex = 0
         currentBeat = 0
     }
 
     func play(chordAt index: Int) {
+        if !isPlaying { focusIndex = index }
         guard let v = voicing(at: index) else { return }
         player.strum(v.midiNotes)
     }

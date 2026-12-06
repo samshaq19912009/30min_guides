@@ -22,6 +22,8 @@ struct ContentView: View {
 
             PracticeBar()
 
+            CurrentChordFretboard()
+
             Divider()
 
             DiatonicRow()
@@ -258,6 +260,116 @@ private struct NowPlaying: View {
             Text(current.name).font(.title2.bold())
             Image(systemName: "arrow.right").foregroundStyle(.secondary)
             Text("下一个 \(next.name)").foregroundStyle(.secondary)
+        }
+    }
+}
+
+// MARK: - 当前和弦在指板上
+
+private struct CurrentChordFretboard: View {
+    @EnvironmentObject private var model: PracticeModel
+    @State private var showNoteNames = false
+    @State private var showAllChordTones = true
+
+    var body: some View {
+        let chords = model.chords
+        if !chords.isEmpty {
+            let index = model.displayedIndex
+            let chord = chords[index]
+            let guide = SoloGuide(key: model.key, chords: chords)
+            let voicing = model.voicing(at: index)
+            let played = voicing.map { guide.voicingNotes($0, chord: chord) } ?? []
+            let allTones = showAllChordTones ? guide.chordTonesOnNeck(chord) : []
+
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    Text("指板上的 \(chord.name)").font(.headline)
+                    Text("\(chord.romanNumeral) · \(chord.quality.chineseName) · " +
+                         chord.tones.map { "\($0.note.display)(\($0.shortLabel))" }.joined(separator: " "))
+                        .font(.callout.monospaced())
+                        .foregroundStyle(.secondary)
+                    Text(model.isPlaying ? "跟着播放走" : "点上面的和弦卡片切换")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Toggle("显示整个指板上的和弦音", isOn: $showAllChordTones)
+                    Picker("圆点", selection: $showNoteNames) {
+                        Text("级数").tag(false)
+                        Text("音名").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .frame(width: 110)
+                }
+                HStack(alignment: .top, spacing: 16) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        FretboardView(backgroundNotes: allTones,
+                                      notes: played,
+                                      highlighted: nil,
+                                      label: { showNoteNames ? $0.degree.note.display : $0.degree.label },
+                                      onTap: { ChordPlayer.shared.pluck($0.midi) },
+                                      fill: { $0.isRoot ? .accentColor : .teal })
+                            .frame(height: 200)
+                        HStack(spacing: 16) {
+                            legendDot(.accentColor, "根音（R）")
+                            legendDot(.teal, "三音、五音、七音")
+                            if showAllChordTones {
+                                HStack(spacing: 4) {
+                                    Circle().strokeBorder(Color.primary.opacity(0.3), lineWidth: 1.2).frame(width: 10, height: 10)
+                                    Text("同一个和弦音在指板上的其他位置")
+                                }
+                            }
+                            Text("实心圆 = 这个按法实际弹的音；点指板上的音可以试听")
+                        }
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    }
+                    if let voicing {
+                        playedNotesList(chord: chord, voicing: voicing)
+                    }
+                }
+            }
+        }
+    }
+
+    private func playedNotesList(chord: Chord, voicing: GuitarVoicing) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("弹的音（6 弦 → 1 弦）").font(.subheadline.bold())
+            Text("\(voicing.tabString)　\(voicing.label)")
+                .font(.caption.monospaced())
+                .foregroundStyle(.secondary)
+            ForEach(voicing.details(for: chord), id: \.stringNumber) { d in
+                HStack(spacing: 6) {
+                    Text(d.sentence)
+                        .foregroundStyle(d.fret == nil ? Color.secondary : Color.primary)
+                    if let finger = d.fingerName, d.fret != nil {
+                        Text(finger).foregroundStyle(.secondary)
+                    }
+                }
+                .font(.callout)
+            }
+            let low = voicing.midiNotes.min().map(Self.noteName) ?? ""
+            let high = voicing.midiNotes.max().map(Self.noteName) ?? ""
+            Text("从低到高共 \(voicing.midiNotes.count) 个音，最低 \(low)，最高 \(high)")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .padding(.top, 2)
+        }
+        .padding(10)
+        .frame(width: 290, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 10).fill(Color(nsColor: .controlBackgroundColor)))
+    }
+
+    /// MIDI → 带八度的音名，例如 45 → A2
+    private static func noteName(_ midi: Int) -> String {
+        let names = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"]
+        return names[midi % 12] + String(midi / 12 - 1)
+    }
+
+    private func legendDot(_ color: Color, _ text: String) -> some View {
+        HStack(spacing: 4) {
+            Circle().fill(color).frame(width: 10, height: 10)
+            Text(text)
         }
     }
 }
