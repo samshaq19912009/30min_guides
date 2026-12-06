@@ -222,6 +222,18 @@ public struct SoloGuide: Sendable {
         return result
     }
 
+    /// 一个按法实际弹响的音（6 弦 → 1 弦），标签相对和弦
+    public func voicingNotes(_ voicing: GuitarVoicing, chord: Chord) -> [FretNote] {
+        voicing.frets.enumerated().compactMap { s, fret in
+            guard let fret else { return nil }
+            let pc = (GuitarVoicing.openStringMIDI[s] + fret) % 12
+            guard let tone = chord.tone(forPitchClass: pc) else { return nil }
+            return FretNote(stringIndex: s, fret: fret,
+                            degree: ScaleDegree(note: tone.note, label: tone.shortLabel,
+                                                semitones: tone.semitones, isBlue: false))
+        }
+    }
+
     /// 和弦音里，不在音阶里的那些
     public func tonesOutside(_ chord: Chord, scale: PentatonicScale) -> [ChordTone] {
         let pcs = Set(scale.degrees.map(\.note.pitchClass))

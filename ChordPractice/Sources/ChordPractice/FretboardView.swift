@@ -16,6 +16,8 @@ struct FretboardView: View {
     var onTap: ((FretNote) -> Void)? = nil
     /// 自定义实心圆的颜色（返回 nil 用默认配色）
     var fill: ((FretNote) -> Color?)? = nil
+    /// 用橙色方框圈出来的音（例如刚才弹的和弦按法）
+    var played: [FretNote] = []
 
     var body: some View {
         GeometryReader { proxy in
@@ -118,6 +120,13 @@ struct FretboardView: View {
             let text = label(n)
             ctx.draw(Text(text).font(.system(size: r * (text.count > 1 ? 0.8 : 0.95), weight: .bold))
                         .foregroundColor(Color(nsColor: .windowBackgroundColor)), at: c)
+        }
+        // 和弦按法：橙色圆角方框
+        for n in played {
+            let c = geo.center(n)
+            let rr = r * 1.3
+            ctx.stroke(Path(roundedRect: CGRect(x: c.x - rr, y: c.y - rr, width: rr * 2, height: rr * 2), cornerRadius: rr * 0.45),
+                       with: .color(.orange), lineWidth: 2.5)
         }
         // 正在弹的音
         if let h = highlighted {

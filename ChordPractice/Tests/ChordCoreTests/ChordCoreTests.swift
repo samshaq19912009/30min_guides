@@ -411,5 +411,14 @@ struct ChordCoreTests {
         let c8 = notes.first { $0.stringIndex == 0 && $0.fret == 8 }!
         #expect(c8.isRoot)
     }
+
+    /// 按法里每个弹响的音都能标出相对和弦的级数：Am 5 弦横按 x02210 → A E A C E
+    @Test func voicingNotesAreLabeled() {
+        let am = Chord(root: NoteName("A")!, quality: .minor)
+        let v = GuitarVoicing(frets: [nil, 0, 2, 2, 1, 0], label: "test")
+        let notes = SoloGuide(key: MusicKey(tonicPitchClass: 0, mode: .major), chords: [am]).voicingNotes(v, chord: am)
+        #expect(notes.map(\.degree.label) == ["R", "5", "R", "♭3", "5"])
+        #expect(notes.map(\.stringNumber) == [5, 4, 3, 2, 1])
+    }
 }
 

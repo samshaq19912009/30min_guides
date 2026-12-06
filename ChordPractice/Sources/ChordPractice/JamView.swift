@@ -182,6 +182,12 @@ struct JamView: View {
             Text(chord.notes.map(\.display).joined(separator: " "))
                 .font(.caption2.monospaced())
                 .foregroundStyle(isCurrent ? Color.white.opacity(0.85) : Color.secondary)
+            if let v = chordModel.voicing(at: index) {
+                Text(v.tabString)
+                    .font(.caption2.monospaced())
+                    .foregroundStyle(isCurrent ? Color.white : Color.orange)
+                    .help("伴奏和试听弹的就是这个按法（6 弦 → 1 弦）")
+            }
             HStack(spacing: 4) {
                 ForEach(0..<beats, id: \.self) { b in
                     Circle()
@@ -231,8 +237,11 @@ struct JamView: View {
     private func fretboardSection(_ guide: SoloGuide) -> some View {
         let chords = chordModel.chords
         let scale = jam.choice(in: guide).scale
-        let chord = chords.isEmpty ? nil : chords[min(jam.displayedChordIndex, chords.count - 1)]
+        let index = min(jam.displayedChordIndex, max(chords.count - 1, 0))
+        let chord = chords.isEmpty ? nil : chords[index]
         let data = FretData(guide: guide, scale: scale, chord: chord, position: jam.position)
+        let voicing = chords.isEmpty ? nil : chordModel.voicing(at: index)
+        let played = (chord != nil && voicing != nil) ? guide.voicingNotes(voicing!, chord: chord!) : []
 
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 14) {
@@ -258,6 +267,8 @@ struct JamView: View {
                 .pickerStyle(.segmented)
                 .frame(width: 120)
             }
+            HStack(alignment: .top, spacing: 16) {
+            VStack(alignment: .leading, spacing: 8) {
             FretboardView(backgroundNotes: data.background,
                           notes: data.notes,
                           highlighted: nil,
@@ -271,9 +282,14 @@ struct JamView: View {
                               if data.chordNotes.contains(n) { return n.isRoot ? .accentColor : .teal }
                               if n.degree.isBlue { return .purple }
                               return Color.primary.opacity(0.45)
-                          })
+                          },
+                          played: played)
                 .frame(height: 230)
             HStack(spacing: 16) {
+                HStack(spacing: 4) {
+                    RoundedRectangle(cornerRadius: 3).strokeBorder(Color.orange, lineWidth: 2).frame(width: 11, height: 11)
+                    Text("橙框 = 点和弦 / 伴奏时弹的按法")
+                }
                 dot(.accentColor, "当前和弦的根音（R）")
                 dot(.teal, "当前和弦的 3、5、7 音 —— 停在这里最好听")
                 dot(Color.primary.opacity(0.45), "音阶里的其他音 —— 经过音")
@@ -283,7 +299,52 @@ struct JamView: View {
             }
             .font(.caption)
             .foregroundStyle(.secondary)
+            }
+            if let chord, let voicing {
+                voicingPanel(chord: chord, voicing: voicing, index: index)
+            }
+            }
         }
+    }
+
+    /// 点和弦时（以及伴奏里）弹的到底是哪个按法
+    private func voicingPanel(chord: Chord, voicing: GuitarVoicing, index: Int) -> some View {
+        let count = chordModel.voicings(at: index).count
+        return VStack(alignment: .leading, spacing: 6) {
+            Text("\(chord.name) 弹的是这个按法").font(.headline)
+            Text(voicing.label).font(.caption).foregroundStyle(.secondary)
+            HStack(alignment: .top, spacing: 10) {
+                ChordDiagramView(voicing: voicing, rootPitchClass: chord.root.pitchClass,
+                                 toneLabels: Dictionary(chord.tones.map { ($0.note.pitchClass, $0.shortLabel) },
+                                                        uniquingKeysWith: { a, _ in a }))
+                    .frame(width: 100, height: 128)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(voicing.tabString).font(.callout.monospaced().bold())
+                    if let f = voicing.fingerString {
+                        Text("指法 \(f)").font(.caption.monospaced()).foregroundStyle(.secondary)
+                    }
+                    ForEach(voicing.details(for: chord).filter { $0.fret != nil }, id: \.stringNumber) { d in
+                        Text(d.sentence).font(.caption)
+                    }
+                }
+            }
+            HStack {
+                Button {
+                    chordModel.play(chordAt: index)
+                } label: {
+                    Label("试听", systemImage: "speaker.wave.2.fill")
+                }
+                if count > 1 {
+                    Button("换一种按法 ›") { chordModel.cycleVoicing(at: index) }
+                        .disabled(jam.isPlaying)
+                        .help("和“和弦进行”页面共用；伴奏下次播放时用新按法")
+                }
+            }
+            .controlSize(.small)
+        }
+        .padding(10)
+        .frame(width: 260, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 10).fill(Color(nsColor: .controlBackgroundColor)))
     }
 
     private func dot(_ color: Color, _ text: String) -> some View {
