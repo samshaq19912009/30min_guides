@@ -105,7 +105,7 @@ final class PracticeModel: ObservableObject {
         let count = voicings(at: index).count
         guard count > 1 else { return }
         voicingChoice[index] = (choice(at: index) + 1) % count
-        if let v = voicing(at: index), guitarSoundOn { player.strum(v.midiNotes) }
+        if let v = voicing(at: index), guitarSoundOn { player.strum(v.midiNotes, ringFor: Self.auditionSeconds) }
     }
 
     // MARK: 操作
@@ -122,19 +122,40 @@ final class PracticeModel: ObservableObject {
         currentBeat = 0
     }
 
+    /// 试听的和弦响几秒后自动停
+    static let auditionSeconds = 3.0
+    private var auditioning: Int?
+
+    /// 点和弦试听。没在练习时：再点一次同一个和弦就停掉，否则 3 秒后自动停
     func play(chordAt index: Int) {
-        if !isPlaying { focusIndex = index }
         guard let v = voicing(at: index) else { return }
-        player.strum(v.midiNotes)
+        if isPlaying {
+            player.strum(v.midiNotes)
+            return
+        }
+        focusIndex = index
+        if auditioning == index, player.isRinging {
+            stopAudition()
+            return
+        }
+        auditioning = index
+        player.strum(v.midiNotes, ringFor: Self.auditionSeconds)
+    }
+
+    func stopAudition() {
+        auditioning = nil
+        player.stopRinging()
     }
 
     func play(voicing: GuitarVoicing) {
-        player.strum(voicing.midiNotes)
+        auditioning = nil
+        player.strum(voicing.midiNotes, ringFor: Self.auditionSeconds)
     }
 
     func play(_ chord: Chord) {
         guard let v = preferredVoicing(for: chord) else { return }
-        player.strum(v.midiNotes)
+        auditioning = nil
+        player.strum(v.midiNotes, ringFor: Self.auditionSeconds)
     }
 
     func togglePlay() { isPlaying ? stop() : start() }

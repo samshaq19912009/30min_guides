@@ -75,6 +75,7 @@ struct RootView: View {
         .onChange(of: appState.section) { _ in
             // 切换模块时停止正在进行的练习
             if chordModel.isPlaying { chordModel.stop() }
+            chordModel.stopAudition()
             if scaleModel.isPlaying { scaleModel.stop() }
             if strumModel.isPlaying { strumModel.stop() }
             if cagedModel.isPlaying { cagedModel.stop() }

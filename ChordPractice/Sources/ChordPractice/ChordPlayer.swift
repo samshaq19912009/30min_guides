@@ -97,7 +97,8 @@ final class ChordPlayer {
     }
 
     /// 从低音弦到高音弦依次扫弦
-    func strum(_ midiNotes: [Int], spacing: Double = 0.028) {
+    /// ringFor：响多久后自动停（试听用）；nil = 一直响到下一次扫弦
+    func strum(_ midiNotes: [Int], spacing: Double = 0.028, ringFor: Double? = nil) {
         ensureRunning()
         stopRinging()
         strumID += 1
@@ -110,7 +111,16 @@ final class ChordPlayer {
                 self.guitar.startNote(note, withVelocity: i == 0 ? 100 : 85, onChannel: 0)
             }
         }
+        if let ringFor {
+            DispatchQueue.main.asyncAfter(deadline: .now() + ringFor) { [weak self] in
+                guard let self, self.strumID == id else { return }
+                self.stopRinging()
+            }
+        }
     }
+
+    /// 扫过的和弦还在响
+    var isRinging: Bool { !ringing.isEmpty }
 
     /// 扫弦节奏型里的一下：下扫从低音弦到高音弦；上扫主要扫高音的四根弦，力度轻一些
     func stroke(_ midiNotes: [Int], up: Bool, accent: Bool, gain: Double = 1) {
@@ -298,6 +308,7 @@ final class ChordPlayer {
     }
 
     func stopRinging() {
+        strumID += 1
         for note in ringing { guitar.stopNote(note, onChannel: 0) }
         ringing = []
     }

@@ -135,6 +135,7 @@ final class JamModel: ObservableObject {
         guard !timeline.isEmpty else { return }
         let lines = GuideTones.lines(for: timeline.map(\.chord))
         guideLine = lines.indices.contains(guideLineIndex) ? lines[guideLineIndex].notes.map(\.midi) : []
+        player.stopRinging() // 先停掉还在响的试听和弦
         player.prepareBacking()
         if let p = compInstrument.gmProgram { player.setKeysProgram(p) }
         applyVolumes()
