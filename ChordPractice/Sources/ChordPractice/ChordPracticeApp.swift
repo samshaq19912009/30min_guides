@@ -10,6 +10,7 @@ struct ChordPracticeApp: App {
     @StateObject private var strumModel = StrumModel()
     @StateObject private var cagedModel = CagedModel()
     @StateObject private var jamModel = JamModel()
+    @StateObject private var myLicks = MyLicksStore()
     @StateObject private var soundLibrary = SoundLibrary()
 
     var body: some Scene {
@@ -21,6 +22,7 @@ struct ChordPracticeApp: App {
                 .environmentObject(strumModel)
                 .environmentObject(cagedModel)
                 .environmentObject(jamModel)
+                .environmentObject(myLicks)
                 .environmentObject(soundLibrary)
                 .task { soundLibrary.start() }
         }

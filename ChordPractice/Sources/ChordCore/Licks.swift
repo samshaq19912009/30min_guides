@@ -84,6 +84,18 @@ public struct Lick: Identifiable, Hashable, Sendable {
     let referenceTonic: Int
     public let events: [LickEvent]
 
+    /// 自己输入的乐句：referenceTonic = 写谱时用的调的主音
+    public init(id: String, name: String, detail: String, type: PentatonicType, usesBlueNote: Bool,
+                referenceTonic: Int, events: [LickEvent]) {
+        self.id = id
+        self.name = name
+        self.detail = detail
+        self.type = type
+        self.usesBlueNote = usesBlueNote
+        self.referenceTonic = referenceTonic
+        self.events = events
+    }
+
     public var totalBeats: Double { events.reduce(0) { $0 + $1.beats } }
     public var bars: Int { Int((totalBeats / 4).rounded(.up)) }
 
@@ -99,7 +111,7 @@ public struct Lick: Identifiable, Hashable, Sendable {
         let low = frets.min() ?? 0, high = frets.max() ?? 0
         let d0 = ((pc - referenceTonic) % 12 + 12) % 12
         let candidates = [d0, d0 - 12].filter { low + $0 >= 0 && high + $0 <= PentatonicScale.maxFret }
-        let shift = candidates.min { abs(Double(low + high) / 2 + Double($0) - 7) < abs(Double(low + high) / 2 + Double($1) - 7) } ?? d0
+        let shift = candidates.contains(0) ? 0 : candidates.min { abs(Double(low + high) / 2 + Double($0) - 7) < abs(Double(low + high) / 2 + Double($1) - 7) } ?? d0
 
         let scale = PentatonicScale(tonicPitchClass: pc, type: type, includeBlueNote: true)
         var start = 0.0
@@ -113,7 +125,7 @@ public struct Lick: Identifiable, Hashable, Sendable {
             let fret = e.fret + shift
             let midi = GuitarVoicing.openStringMIDI[s] + fret
             let degree = scale.degree(forPitchClass: midi % 12)
-                ?? ScaleDegree(note: NoteName(letter: .C), label: "?", semitones: 0, isBlue: false)
+                ?? Self.chromaticDegree(midi % 12, tonic: scale.tonic)
             let note = FretNote(stringIndex: s, fret: fret, degree: degree)
             var label = degree.label == "1" ? "R" : degree.label
             let bend = e.technique.bendSemitones
@@ -133,6 +145,104 @@ public struct Lick: Identifiable, Hashable, Sendable {
             return PlacedLickNote(note: note, startBeat: start, beats: e.beats, technique: e.technique,
                                   tabText: tab, label: label)
         }
+    }
+}
+
+extension Lick {
+    /// 音阶外的音（自己输入的乐句里可能有）：按和主音的距离起名
+    static func chromaticDegree(_ pc: Int, tonic: NoteName) -> ScaleDegree {
+        let semitones = ((pc - tonic.pitchClass) % 12 + 12) % 12
+        let table: [(Int, String)] = [(0, "1"), (1, "♭2"), (1, "2"), (2, "♭3"), (2, "3"), (3, "4"),
+                                      (4, "♭5"), (4, "5"), (5, "♭6"), (5, "6"), (6, "♭7"), (6, "7")]
+        let (steps, label) = table[semitones]
+        return ScaleDegree(note: tonic.transposed(letterSteps: steps, semitones: semitones),
+                           label: label, semitones: semitones, isBlue: false)
+    }
+}
+
+// MARK: - 自己输入的乐句：文字格式
+
+/// 把一行文字解析成乐句。格式（用空格分开）：
+/// - 时值（对后面的音一直有效，直到换一个）：w 全音符、h 二分、q 四分、e 八分（默认）、s 十六分、t 三连音八分；后面加 "." 是附点，例如 q.
+/// - 音：弦:品，例如 3:7。技巧：3:7b9 推弦推到 9 品的音高，3:h7 捶弦，3:p5 勾弦，3:/7 滑音，3:7~ 揉弦，3:7b9~ 推完揉弦
+/// - 休止：r；小节线 | 会被忽略
+public enum LickParser {
+    public struct Result: Sendable {
+        public let events: [LickEvent]
+        public let errors: [String]
+        public var totalBeats: Double { events.reduce(0) { $0 + $1.beats } }
+    }
+
+    public static func parse(_ text: String) -> Result {
+        var events: [LickEvent] = []
+        var errors: [String] = []
+        var duration = 0.5
+        let tokens = text.split(whereSeparator: { $0.isWhitespace || $0 == "," || $0 == "，" }).map(String.init)
+        for token in tokens {
+            if token == "|" { continue }
+            if let d = Self.duration(token) {
+                duration = d
+                continue
+            }
+            if token == "r" || token == "R" {
+                events.append(LickEvent(string: nil, fret: 0, beats: duration, technique: .none))
+                continue
+            }
+            if let e = Self.note(token, beats: duration) {
+                events.append(e)
+            } else {
+                errors.append("看不懂“\(token)”")
+            }
+        }
+        return Result(events: events, errors: errors)
+    }
+
+    static func duration(_ token: String) -> Double? {
+        var t = token.lowercased()
+        var dotted = false
+        if t.hasSuffix(".") {
+            dotted = true
+            t.removeLast()
+        }
+        let base: Double
+        switch t {
+        case "w": base = 4
+        case "h": base = 2
+        case "q": base = 1
+        case "e": base = 0.5
+        case "s": base = 0.25
+        case "t": base = 1.0 / 3
+        default: return nil
+        }
+        return dotted ? base * 1.5 : base
+    }
+
+    static func note(_ token: String, beats: Double) -> LickEvent? {
+        let parts = token.split(separator: ":", maxSplits: 1).map(String.init)
+        guard parts.count == 2, let string = Int(parts[0]), (1...6).contains(string) else { return nil }
+        var body = Substring(parts[1])
+        var technique: LickTechnique = .none
+        switch body.first {
+        case "h", "H": technique = .hammer; body = body.dropFirst()
+        case "p", "P": technique = .pull; body = body.dropFirst()
+        case "/", "\\": technique = .slide; body = body.dropFirst()
+        default: break
+        }
+        var vibrato = false
+        if body.hasSuffix("~") {
+            vibrato = true
+            body = body.dropLast()
+        }
+        let pieces = body.lowercased().split(separator: "b", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
+        guard let fret = Int(pieces[0]), (0...24).contains(fret) else { return nil }
+        if pieces.count == 2 {
+            guard let target = Int(pieces[1]), (1...3).contains(target - fret), technique == .none else { return nil }
+            technique = vibrato ? .bendVibrato(target - fret) : .bend(target - fret)
+        } else if vibrato {
+            if technique != .none { return nil }
+            technique = .vibrato
+        }
+        return LickEvent(string: string, fret: fret, beats: beats, technique: technique)
     }
 }
 

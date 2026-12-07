@@ -71,6 +71,8 @@ final class JamModel: ObservableObject {
     /// 问答模式：伴奏时每 4 小节，前 2 小节示范这句，后 2 小节留给你
     @Published private(set) var callLickID: String?
     private var callNotes: [PlacedLickNote]?
+    /// 问答一轮几小节：示范的小节数 × 2，至少 4 小节
+    private var callCycleBars = 4
     private var pendingLick: (id: String, notes: [PlacedLickNote])?
     private var lickToken = 0
 
@@ -248,6 +250,9 @@ final class JamModel: ObservableObject {
         selectedLickID = lick.id
         callLickID = lick.id
         callNotes = notes
+        let beats = notes.last.map { $0.startBeat + $0.beats } ?? 4
+        let bars = Int((beats / Double(BackingStyle.beatsPerBar)).rounded(.up))
+        callCycleBars = max(4, bars * 2)
         if !isPlaying { start(chordModel: chordModel) }
     }
 
@@ -267,7 +272,7 @@ final class JamModel: ObservableObject {
         if let p = pendingLick {
             pendingLick = nil
             schedule(p.id, p.notes)
-        } else if let notes = callNotes, let id = callLickID, tab == .licks, bar % 4 == 0 {
+        } else if let notes = callNotes, let id = callLickID, tab == .licks, bar % callCycleBars == 0 {
             schedule(id, notes)
         }
     }

@@ -480,5 +480,33 @@ struct ChordCoreTests {
             }
         }
     }
+
+    /// 自己输入的乐句：文字格式
+    @Test func lickParser() {
+        let r = LickParser.parse("e 3:5 3:7 q 2:5 h r | e 2:8 2:5 3:7b9~ 3:h7 3:p5 3:/7 t 1:8 q. 4:7~")
+        #expect(r.errors.isEmpty)
+        #expect(r.events.count == 12)
+        #expect(r.events[0] == LickEvent(string: 3, fret: 5, beats: 0.5, technique: .none))
+        #expect(r.events[2].beats == 1)
+        #expect(r.events[3].string == nil && r.events[3].beats == 2)
+        #expect(r.events[6].technique == .bendVibrato(2))
+        #expect(r.events[7].technique == .hammer)
+        #expect(r.events[8].technique == .pull)
+        #expect(r.events[9].technique == .slide)
+        #expect(abs(r.events[10].beats - 1.0 / 3) < 0.0001)
+        #expect(r.events[11].beats == 1.5 && r.events[11].technique == .vibrato)
+        #expect(LickParser.parse("7:3 3:x 3:7b20 hello").errors.count == 4)
+
+        // 写在 A 小调的乐句放到 E 小调：整体平移，标签正确；音阶外的音也能起名
+        let lick = Lick(id: "u", name: "u", detail: "", type: .minor, usesBlueNote: false,
+                        referenceTonic: 9, events: LickParser.parse("3:7b9 3:8 3:6").events)
+        let inA = lick.placed(tonicPitchClass: 9)
+        #expect(inA[0].tabText == "7b9")
+        #expect(inA[1].label == "♭5")   // 3 弦 8 品 = E♭，布鲁斯音
+        #expect(inA[2].label == "3")    // 3 弦 6 品 = C♯，音阶外的音
+        #expect(inA[2].note?.degree.note.description == "C#")
+        let inE = lick.placed(tonicPitchClass: 4)
+        #expect(inE[0].label == "4↗5")
+    }
 }
 

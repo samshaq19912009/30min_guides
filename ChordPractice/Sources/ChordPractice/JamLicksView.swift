@@ -6,13 +6,28 @@ import ChordCore
 struct LickLibraryView: View {
     @EnvironmentObject var jam: JamModel
     @EnvironmentObject var chordModel: PracticeModel
+    @EnvironmentObject var myLicks: MyLicksStore
     let scale: PentatonicScale
+    @State private var editing: UserLick?
+
+    /// 乐句移到哪个调：类型一样就用当前主音；小调乐句放到大调里用关系小调，反之亦然
+    private func targetTonic(for lick: Lick) -> Int {
+        let pc = scale.tonic.pitchClass
+        if lick.type == scale.type { return pc }
+        return lick.type == .minor ? (pc + 9) % 12 : (pc + 3) % 12
+    }
+
+    private func targetName(for lick: Lick) -> String {
+        PentatonicScale(tonicPitchClass: targetTonic(for: lick), type: lick.type).name
+    }
 
     var body: some View {
-        let licks = Lick.licks(for: scale.type)
-        let selected = licks.first { $0.id == jam.selectedLickID } ?? licks.first
+        let builtIn = Lick.licks(for: scale.type)
+        let mine = myLicks.licks.compactMap { u in u.lick.map { (u, $0) } }
+        let all = mine.map(\.1) + builtIn
+        let selected = all.first { $0.id == jam.selectedLickID } ?? all.first
         VStack(alignment: .leading, spacing: 14) {
-            Text("下面的乐句都已经移到 \(scale.tonic.display) 调，用 \(scale.tonic.display) \(scale.type.displayName)（标“蓝调音”的会用到布鲁斯音阶的那个音）。先跟着示范弹会，再改它的节奏和结尾音，变成你自己的句子。")
+            Text("下面的乐句都已经移到当前的调（\(scale.tonic.display) \(scale.type.displayName)；标“蓝调音”的会用到布鲁斯音阶的那个音）。先跟着示范弹会，再改它的节奏和结尾音，变成你自己的句子。")
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -21,32 +36,87 @@ struct LickLibraryView: View {
                 lickFretboard(selected)
             }
 
-            ForEach(licks) { lick in
-                LickCard(lick: lick, notes: lick.placed(tonicPitchClass: scale.tonic.pitchClass),
+            myLicksSection
+
+            Text("内置乐句").font(.title3.bold()).padding(.top, 4)
+            ForEach(builtIn) { lick in
+                LickCard(lick: lick, notes: lick.placed(tonicPitchClass: targetTonic(for: lick)),
                          isSelected: lick.id == selected?.id)
             }
 
             InfoCard(title: "怎么练乐句") {
                 Text("1. 不开伴奏，点“试听”听几遍，再对着六线谱慢慢弹，注意推弦要推到准确的音高。")
                 Text("2. 打开伴奏点“试听”：示范会从下一小节的第一拍开始，听它和伴奏怎么配合。")
-                Text("3. 打开“问答模式”：每 4 小节，前 2 小节示范弹这句，后 2 小节你来接——先原样模仿，再试着回答一句不一样的。")
+                Text("3. 打开“问答模式”：示范弹一句，接着空出同样长的时间（至少 2 小节）给你接——先原样模仿，再试着回答一句不一样的。")
                 Text("4. 改编：节奏不变换几个音；或者音不变换节奏；或者把最后一个音换成当前和弦的和弦音（看“音阶与目标音”标签）。")
                 Text("5. 每次只练一两句，练熟了在即兴里自然地用出来，比背很多句更有用。")
+            }
+        }
+        .sheet(item: $editing) { lick in
+            LickEditor(draft: lick,
+                       onSave: { myLicks.save($0); jam.selectedLickID = "user-" + $0.id.uuidString; editing = nil },
+                       onCancel: { editing = nil })
+                .environmentObject(jam)
+        }
+    }
+
+    private var myLicksSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 12) {
+                Text("我的乐句").font(.title3.bold())
+                Text("照着教材输入，只保存在这台 Mac 上").font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                Button {
+                    myLicks.revealInFinder()
+                } label: {
+                    Label("在 Finder 中显示", systemImage: "folder")
+                }
+                .help("备份或换电脑时，复制这个 my-licks.json 文件就行")
+                Button {
+                    var new = UserLick()
+                    new.tonicPitchClass = scale.tonic.pitchClass
+                    new.isMinor = scale.type == .minor
+                    new.source = myLicks.licks.last?.source ?? ""
+                    editing = new
+                } label: {
+                    Label("添加乐句", systemImage: "plus")
+                }
+                .buttonStyle(.borderedProminent)
+            }
+            if myLicks.licks.isEmpty {
+                Text("还没有。点“添加乐句”，把书上的六线谱照着格式输进来，就能和内置乐句一样试听、换调、配伴奏练问答。")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(myLicks.groups, id: \.source) { group in
+                Text(group.source.isEmpty ? "未分类" : group.source)
+                    .font(.headline)
+                    .foregroundStyle(.secondary)
+                ForEach(group.licks) { u in
+                    if let lick = u.lick {
+                        LickCard(lick: lick, notes: lick.placed(tonicPitchClass: targetTonic(for: lick)),
+                                 isSelected: lick.id == jam.selectedLickID,
+                                 subtitle: "原谱 \(u.keyName) → 现在按 \(targetName(for: lick))",
+                                 onEdit: { editing = u },
+                                 onDelete: { myLicks.delete(u) })
+                    }
+                }
             }
         }
     }
 
     private func lickFretboard(_ lick: Lick) -> some View {
-        let notes = lick.placed(tonicPitchClass: scale.tonic.pitchClass)
+        let tonic = targetTonic(for: lick)
+        let notes = lick.placed(tonicPitchClass: tonic)
         let fretNotes = notes.compactMap(\.note)
         var seen = Set<FretNote>()
         let unique = fretNotes.filter { seen.insert($0).inserted }
-        let current: FretNote? = jam.playingLickID == lick.id ? jam.lickStep.flatMap { notes[$0].note } : nil
-        let blues = PentatonicScale(tonicPitchClass: scale.tonic.pitchClass, type: scale.type, includeBlueNote: lick.usesBlueNote)
+        let current: FretNote? = jam.playingLickID == lick.id ? jam.lickStep.flatMap { notes.indices.contains($0) ? notes[$0].note : nil } : nil
+        let bg = PentatonicScale(tonicPitchClass: tonic, type: lick.type, includeBlueNote: lick.usesBlueNote)
 
         return VStack(alignment: .leading, spacing: 6) {
             Text("指板上的「\(lick.name)」").font(.headline)
-            FretboardView(backgroundNotes: blues.allNotes,
+            FretboardView(backgroundNotes: bg.allNotes,
                           notes: unique,
                           highlighted: current,
                           label: { $0.degree.label == "1" ? "R" : $0.degree.label },
@@ -54,7 +124,7 @@ struct LickLibraryView: View {
                 .frame(height: 210)
             HStack(spacing: 16) {
                 Text("实心圆 = 这句用到的音，橙圈 = 正在弹的音，空心圆 = 音阶里的其他音")
-                Text("级数相对 \(scale.tonic.display)：R = 根音")
+                Text("级数相对 \(bg.tonic.display)：R = 根音")
             }
             .font(.caption)
             .foregroundStyle(.secondary)
@@ -68,6 +138,9 @@ private struct LickCard: View {
     let lick: Lick
     let notes: [PlacedLickNote]
     let isSelected: Bool
+    var subtitle: String? = nil
+    var onEdit: (() -> Void)? = nil
+    var onDelete: (() -> Void)? = nil
 
     var body: some View {
         let playing = jam.playingLickID == lick.id
@@ -99,7 +172,18 @@ private struct LickCard: View {
                 }
                 .tint(isCall ? .orange : nil)
                 .buttonStyle(.bordered)
-                .help("伴奏时每 4 小节：前 2 小节示范这句，后 2 小节你来接")
+                .help("伴奏时示范弹这句，接着空出同样长的时间给你接")
+                if let onEdit {
+                    Button(action: onEdit) { Image(systemName: "pencil") }
+                        .help("编辑")
+                }
+                if let onDelete {
+                    Button(role: .destructive, action: onDelete) { Image(systemName: "trash") }
+                        .help("删除")
+                }
+            }
+            if let subtitle {
+                Text(subtitle).font(.caption).foregroundStyle(.secondary)
             }
             Text(lick.detail)
                 .font(.callout)
