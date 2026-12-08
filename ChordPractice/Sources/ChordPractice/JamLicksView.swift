@@ -24,7 +24,7 @@ struct LickLibraryView: View {
     var body: some View {
         let builtIn = Lick.licks(for: scale.type)
         let mine = myLicks.licks.compactMap { u in u.lick.map { (u, $0) } }
-        let all = mine.map(\.1) + builtIn
+        let all = mine.map(\.1) + builtIn + Lick.turnarounds
         let selected = all.first { $0.id == jam.selectedLickID } ?? all.first
         VStack(alignment: .leading, spacing: 14) {
             Text("下面的乐句都已经移到当前的调（\(scale.tonic.display) \(scale.type.displayName)；标“蓝调音”的会用到布鲁斯音阶的那个音）。先跟着示范弹会，再改它的节奏和结尾音，变成你自己的句子。")
@@ -37,6 +37,8 @@ struct LickLibraryView: View {
             }
 
             myLicksSection
+
+            turnaroundSection
 
             Text("内置乐句").font(.title3.bold()).padding(.top, 4)
             ForEach(builtIn) { lick in
@@ -105,8 +107,30 @@ struct LickLibraryView: View {
         }
     }
 
+    private var turnaroundSection: some View {
+        let key = chordModel.key
+        let tonic = key.tonic.pitchClass
+        let v = MusicKey(tonicPitchClass: (tonic + 7) % 12, mode: .major).tonic.display
+        let bars = chordModel.chords.indices.reduce(0.0) { $0 + chordModel.length(at: $1) }
+        return VStack(alignment: .leading, spacing: 10) {
+            Text("回转乐句（Turnaround）").font(.title3.bold()).padding(.top, 4)
+            InfoCard(title: "什么是回转") {
+                Text("12 小节布鲁斯的最后两小节（第 11、12 小节）叫“回转”：第 11 小节还在 I 级（\(key.tonic.display)7），第 12 小节到 V 级（\(v)7），把音乐“转”回第 1 小节重新开始。乐手在这里几乎总会弹一句固定的套路，听众一听就知道“要从头来了”。")
+                Text("常见的做法：① 一个音不动、另一条线半音往下走（最经典）；② 从 ♭7 半音往下走到 5 级；③ 低音半音往上爬到 V 级；④ 结尾停在 V7 的和弦音或 ♯9 上。下面每种各一句，都已经移到 \(key.tonic.display) 调。")
+                if key.mode == .minor {
+                    Text("提示：这几句是按大调布鲁斯（I7）写的，小调布鲁斯里 3 级音要换成 ♭3。").foregroundStyle(.orange)
+                }
+                Text("点“第 11–12 小节自动弹”：放伴奏时，每一轮到最后两小节示范会自动弹这句，你在前 10 小节自由 solo，最后跟着它回到开头。" + (abs(bars - 12) < 0.01 ? "" : "（现在的进行不是 12 小节，会在每轮的最后两小节弹。）"))
+            }
+            ForEach(Lick.turnarounds) { lick in
+                LickCard(lick: lick, notes: lick.placed(tonicPitchClass: tonic),
+                         isSelected: lick.id == jam.selectedLickID, isTurnaround: true)
+            }
+        }
+    }
+
     private func lickFretboard(_ lick: Lick) -> some View {
-        let tonic = targetTonic(for: lick)
+        let tonic = lick.isTurnaround ? chordModel.key.tonic.pitchClass : targetTonic(for: lick)
         let notes = lick.placed(tonicPitchClass: tonic)
         let fretNotes = notes.compactMap(\.note)
         var seen = Set<FretNote>()
@@ -141,10 +165,11 @@ private struct LickCard: View {
     var subtitle: String? = nil
     var onEdit: (() -> Void)? = nil
     var onDelete: (() -> Void)? = nil
+    var isTurnaround = false
 
     var body: some View {
         let playing = jam.playingLickID == lick.id
-        let isCall = jam.callLickID == lick.id
+        let isCall = isTurnaround ? jam.turnaroundID == lick.id : jam.callLickID == lick.id
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 Text(lick.name).font(.headline)
@@ -166,9 +191,17 @@ private struct LickCard: View {
                     Label(playing ? "停止" : "试听", systemImage: playing ? "stop.fill" : "play.fill")
                 }
                 Button {
-                    jam.toggleCallResponse(lick, notes: notes, chordModel: chordModel)
+                    if isTurnaround {
+                        jam.toggleTurnaround(lick, notes: notes, chordModel: chordModel)
+                    } else {
+                        jam.toggleCallResponse(lick, notes: notes, chordModel: chordModel)
+                    }
                 } label: {
-                    Label(isCall ? "问答模式：开" : "问答模式", systemImage: "bubble.left.and.bubble.right")
+                    if isTurnaround {
+                        Label(isCall ? "第 11–12 小节自动弹：开" : "第 11–12 小节自动弹", systemImage: "arrow.uturn.backward")
+                    } else {
+                        Label(isCall ? "问答模式：开" : "问答模式", systemImage: "bubble.left.and.bubble.right")
+                    }
                 }
                 .tint(isCall ? .orange : nil)
                 .buttonStyle(.bordered)

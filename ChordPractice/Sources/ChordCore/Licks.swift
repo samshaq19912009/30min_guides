@@ -83,10 +83,13 @@ public struct Lick: Identifiable, Hashable, Sendable {
     /// 写这个乐句时用的调（主音音高类），换调时整体平移
     let referenceTonic: Int
     public let events: [LickEvent]
+    /// 回转乐句：12 小节布鲁斯最后两小节（I → V）用的
+    public let isTurnaround: Bool
 
     /// 自己输入的乐句：referenceTonic = 写谱时用的调的主音
     public init(id: String, name: String, detail: String, type: PentatonicType, usesBlueNote: Bool,
-                referenceTonic: Int, events: [LickEvent]) {
+                referenceTonic: Int, events: [LickEvent], isTurnaround: Bool = false) {
+        self.isTurnaround = isTurnaround
         self.id = id
         self.name = name
         self.detail = detail
@@ -328,6 +331,37 @@ extension Lick {
              type: .major, usesBlueNote: false, referenceTonic: 7,
              events: [n(4, 5, 0.5), n(3, 2, 0.5), n(3, 4, 1), rest(2),
                       n(2, 5, 0.5), n(2, 3, 0.5), n(3, 4, 0.5), n(3, 2, 0.5), n(4, 5, 2, .vibrato)]),
+    ]
+
+    /// 回转乐句（Turnaround）：按 A 调写，占 12 小节布鲁斯的第 11、12 小节（A7 → E7），
+    /// 第 12 小节落在 V 级（E7）上，把音乐送回第 1 小节
+    public static let turnarounds: [Lick] = [
+        Lick(id: "t-inner", name: "内声半音下行 5 → ♭5 → 4 → 3",
+             detail: "最经典的回转：1 弦的根音 A 不动，3 弦从 5 级（E）一品一品往下走到 3 级（C♯），然后第 12 小节弹 E7 的琶音。原本常弹成双音，这里拆开一个一个弹，先把线条听清楚。",
+             type: .major, usesBlueNote: true, referenceTonic: 9,
+             events: [n(3, 9, 0.5), n(1, 5, 0.5), n(3, 8, 0.5), n(1, 5, 0.5),
+                      n(3, 7, 0.5), n(1, 5, 0.5), n(3, 6, 0.5), n(1, 5, 0.5),
+                      n(5, 7, 1), n(4, 6, 0.5), n(4, 9, 0.5), n(3, 7, 0.5), n(4, 9, 0.5), n(5, 7, 1, .vibrato)],
+             isTurnaround: true),
+        Lick(id: "t-b7", name: "♭7 → 6 → ♭6 → 5 下行",
+             detail: "从主和弦的 ♭7（G）半音往下走到 5 级（E），正好落在 V 级的根音上；1 弦的 A 当持续音。贝斯也这样往下走时特别“对味”。",
+             type: .major, usesBlueNote: false, referenceTonic: 9,
+             events: [n(2, 8, 0.5), n(1, 5, 0.5), n(2, 7, 0.5), n(1, 5, 0.5),
+                      n(2, 6, 0.5), n(1, 5, 0.5), n(2, 5, 0.5), n(1, 5, 0.5),
+                      n(5, 7, 1), n(4, 6, 0.5), n(4, 9, 0.5), n(3, 7, 0.5), n(4, 9, 0.5), n(5, 7, 1, .vibrato)],
+             isTurnaround: true),
+        Lick(id: "t-walkup", name: "低音上行 A → C♯ → D → D♯ → E",
+             detail: "反过来往上走：从根音经过 3 级、4 级、♯4 级，半音爬到 V 级的根音。Boogie、Shuffle 里最常见，像贝斯在“推”着乐队回到开头。",
+             type: .major, usesBlueNote: false, referenceTonic: 9,
+             events: [n(6, 5, 1), n(5, 4, 1), n(5, 5, 1), n(5, 6, 1),
+                      n(5, 7, 1), n(4, 6, 0.5), n(4, 9, 0.5), n(3, 7, 0.5), n(4, 9, 0.5), n(5, 7, 1, .vibrato)],
+             isTurnaround: true),
+        Lick(id: "t-sharp9", name: "五声下行 + V7♯9 的 ♯9",
+             detail: "第 11 小节用小调五声往下走回根音，第 12 小节弹 E7 的根音、3 音、♭7，最后停在 ♯9（G）上揉弦——就是 7♯9 和弦那个又大又小的声音，配“九和弦 / 7♯9”那个布鲁斯进行最合适。",
+             type: .major, usesBlueNote: false, referenceTonic: 9,
+             events: [n(1, 8, 0.5), n(1, 5, 0.5), n(2, 8, 0.5), n(2, 5, 0.5), n(3, 7, 0.5), n(3, 5, 0.5), n(4, 7, 1),
+                      n(5, 7, 1), n(4, 6, 0.5), n(3, 7, 0.5), n(2, 8, 2, .vibrato)],
+             isTurnaround: true),
     ]
 
     public static let all: [Lick] = minorLicks + majorLicks

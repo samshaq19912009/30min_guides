@@ -74,6 +74,9 @@ final class JamModel: ObservableObject {
     /// 问答一轮几小节：示范的小节数 × 2，至少 4 小节
     private var callCycleBars = 4
     private var pendingLick: (id: String, notes: [PlacedLickNote])?
+    /// 每轮最后两小节自动弹的回转乐句
+    @Published private(set) var turnaroundID: String?
+    private var turnaroundNotes: [PlacedLickNote]?
     private var lickToken = 0
 
     // MARK: 引导音线
@@ -259,6 +262,21 @@ final class JamModel: ObservableObject {
     func clearCallResponse() {
         callLickID = nil
         callNotes = nil
+        turnaroundID = nil
+        turnaroundNotes = nil
+    }
+
+    /// 打开 / 关掉“每轮第 11–12 小节自动弹这个回转”（需要伴奏在放）
+    func toggleTurnaround(_ lick: Lick, notes: [PlacedLickNote], chordModel: PracticeModel) {
+        if turnaroundID == lick.id {
+            turnaroundID = nil
+            turnaroundNotes = nil
+            return
+        }
+        selectedLickID = lick.id
+        turnaroundID = lick.id
+        turnaroundNotes = notes
+        if !isPlaying { start(chordModel: chordModel) }
     }
 
     func stopLick() {
@@ -269,7 +287,11 @@ final class JamModel: ObservableObject {
     }
 
     private func onBarStart(bar: Int) {
-        if let p = pendingLick {
+        let totalBars = totalBeats / BackingStyle.beatsPerBar
+        if let notes = turnaroundNotes, let id = turnaroundID, tab == .licks,
+           totalBars >= 4, bar % totalBars == totalBars - 2 {
+            schedule(id, notes)
+        } else if let p = pendingLick {
             pendingLick = nil
             schedule(p.id, p.notes)
         } else if let notes = callNotes, let id = callLickID, tab == .licks, bar % callCycleBars == 0 {

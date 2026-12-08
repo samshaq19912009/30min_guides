@@ -553,5 +553,24 @@ struct ChordCoreTests {
         #expect(set2["E7♯9"] == [12, 14, 12, 13, 15, 15])
         #expect(Chord(root: NoteName("E")!, quality: .dominant7Sharp9).notes.map(\.description) == ["E", "G#", "B", "D", "F##"])
     }
+
+    /// 回转乐句：正好 2 小节，第 12 小节里有 V 级的根音，12 个调都放得下
+    @Test func turnaroundLicks() {
+        #expect(Lick.turnarounds.count >= 3)
+        for lick in Lick.turnarounds {
+            #expect(lick.isTurnaround)
+            #expect(lick.totalBeats == 8, "\(lick.id)")
+            #expect(!Lick.licks(for: lick.type).contains(lick))
+            for pc in 0..<12 {
+                let placed = lick.placed(tonicPitchClass: pc)
+                #expect(placed.compactMap(\.note).allSatisfy { (0...PentatonicScale.maxFret).contains($0.fret) })
+                let lastBar = placed.filter { $0.startBeat >= 4 }.compactMap(\.midi)
+                #expect(lastBar.contains { $0 % 12 == (pc + 7) % 12 }, "\(lick.id) in \(pc)")
+            }
+        }
+        // A 调的内声下行：3 弦 E → E♭ → D → C♯
+        let inner = Lick.turnarounds[0].placed(tonicPitchClass: 9)
+        #expect(inner.filter { $0.note?.stringNumber == 3 }.prefix(4).map(\.label) == ["5", "♭5", "4", "3"])
+    }
 }
 
