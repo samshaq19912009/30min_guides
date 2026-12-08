@@ -572,5 +572,16 @@ struct ChordCoreTests {
         let inner = Lick.turnarounds[0].placed(tonicPitchClass: 9)
         #expect(inner.filter { $0.note?.stringNumber == 3 }.prefix(4).map(\.label) == ["5", "♭5", "4", "3"])
     }
+
+    /// 弹在 IV 级上的乐句：级数相对 IV 级和弦的根音
+    @Test func licksOverAChord() {
+        let events = LickParser.parse("4:7 3:8 2:6 4:8").events   // A E♭ F B♭
+        let over4 = Lick(id: "x", name: "x", detail: "", type: .minor, usesBlueNote: false,
+                         referenceTonic: 0, events: events, chordOffset: 5)
+        #expect(over4.placed(tonicPitchClass: 0).map(\.label) == ["3", "♭7", "R", "4"])
+        let plain = Lick(id: "y", name: "y", detail: "", type: .minor, usesBlueNote: false,
+                         referenceTonic: 0, events: events)
+        #expect(plain.placed(tonicPitchClass: 0).map(\.label) == ["6", "♭3", "4", "♭7"])
+    }
 }
 

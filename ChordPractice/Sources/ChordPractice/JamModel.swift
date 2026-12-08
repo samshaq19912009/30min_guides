@@ -73,6 +73,8 @@ final class JamModel: ObservableObject {
     private var callNotes: [PlacedLickNote]?
     /// 问答一轮几小节：示范的小节数 × 2，至少 4 小节
     private var callCycleBars = 4
+    /// 问答乐句只在这个和弦上弹（根音的音高类）；nil = 按固定小节数轮换
+    private var callChordRoot: Int?
     private var pendingLick: (id: String, notes: [PlacedLickNote])?
     /// 每轮最后两小节自动弹的回转乐句
     @Published private(set) var turnaroundID: String?
@@ -253,6 +255,7 @@ final class JamModel: ObservableObject {
         selectedLickID = lick.id
         callLickID = lick.id
         callNotes = notes
+        callChordRoot = lick.chordOffset.map { (chordModel.key.tonic.pitchClass + $0) % 12 }
         let beats = notes.last.map { $0.startBeat + $0.beats } ?? 4
         let bars = Int((beats / Double(BackingStyle.beatsPerBar)).rounded(.up))
         callCycleBars = max(4, bars * 2)
@@ -294,9 +297,22 @@ final class JamModel: ObservableObject {
         } else if let p = pendingLick {
             pendingLick = nil
             schedule(p.id, p.notes)
-        } else if let notes = callNotes, let id = callLickID, tab == .licks, bar % callCycleBars == 0 {
-            schedule(id, notes)
+        } else if let notes = callNotes, let id = callLickID, tab == .licks {
+            if let root = callChordRoot {
+                // 进行里每次换到这个和弦（上一小节不是它）时弹
+                if chordRoot(atBar: bar) == root, chordRoot(atBar: bar - 1) != root, playingLickID == nil {
+                    schedule(id, notes)
+                }
+            } else if bar % callCycleBars == 0 {
+                schedule(id, notes)
+            }
         }
+    }
+
+    private func chordRoot(atBar bar: Int) -> Int? {
+        guard totalBeats > 0, bar >= 0 else { return nil }
+        let pos = (bar * BackingStyle.beatsPerBar) % totalBeats
+        return timeline.last { $0.start <= pos }?.chord.root.pitchClass
     }
 
     private func schedule(_ id: String, _ notes: [PlacedLickNote]) {

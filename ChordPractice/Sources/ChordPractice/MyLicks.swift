@@ -14,6 +14,19 @@ struct UserLick: Codable, Identifiable, Hashable {
     /// 文字格式的谱，见 LickParser
     var text = ""
     var note = ""
+    /// 弹在哪个和弦上：0 = I 级，5 = IV 级，7 = V 级，nil = 整个进行
+    var chordOffset: Int? = nil
+
+    static let chordChoices: [(offset: Int?, name: String)] = [
+        (nil, "整个进行"), (0, "I 级"), (5, "IV 级"), (7, "V 级"),
+    ]
+
+    /// 例如 "IV 级（F7）"
+    func chordName(offset: Int, keyTonic: Int) -> String {
+        let roman = offset == 5 ? "IV" : (offset == 7 ? "V" : "I")
+        let root = MusicKey(tonicPitchClass: (keyTonic + offset) % 12, mode: .major).tonic.display
+        return "\(roman) 级（\(root)7）"
+    }
 
     var type: PentatonicType { isMinor ? .minor : .major }
 
@@ -34,7 +47,7 @@ struct UserLick: Codable, Identifiable, Hashable {
         }
         return Lick(id: "user-" + id.uuidString, name: name.isEmpty ? "未命名乐句" : name,
                     detail: note, type: type, usesBlueNote: usesBlue,
-                    referenceTonic: tonicPitchClass, events: events)
+                    referenceTonic: tonicPitchClass, events: events, chordOffset: chordOffset)
     }
 }
 
@@ -131,6 +144,11 @@ struct LickEditor: View {
                     .labelsHidden()
                     .frame(width: 200)
                 }
+                Picker("弹在哪个和弦上", selection: $draft.chordOffset) {
+                    ForEach(UserLick.chordChoices, id: \.name) { c in Text(c.name).tag(c.offset) }
+                }
+                .frame(width: 300)
+                .help("例如在 12 小节布鲁斯第 5 小节 IV 级上弹的句子：级数会相对 IV 级和弦标，配伴奏时也在 IV 级出现时才弹")
                 TextField("备注", text: $draft.note, prompt: Text("要注意的地方（可不填）"))
             }
 

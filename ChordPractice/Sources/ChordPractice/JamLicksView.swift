@@ -98,7 +98,8 @@ struct LickLibraryView: View {
                     if let lick = u.lick {
                         LickCard(lick: lick, notes: lick.placed(tonicPitchClass: targetTonic(for: lick)),
                                  isSelected: lick.id == jam.selectedLickID,
-                                 subtitle: "原谱 \(u.keyName) → 现在按 \(targetName(for: lick))",
+                                 subtitle: "原谱 \(u.keyName) → 现在按 \(targetName(for: lick))"
+                                    + (u.chordOffset.map { "，弹在 " + u.chordName(offset: $0, keyTonic: targetTonic(for: lick)) + " 上，级数相对这个和弦" } ?? ""),
                                  onEdit: { editing = u },
                                  onDelete: { myLicks.delete(u) })
                     }

@@ -85,11 +85,15 @@ public struct Lick: Identifiable, Hashable, Sendable {
     public let events: [LickEvent]
     /// 回转乐句：12 小节布鲁斯最后两小节（I → V）用的
     public let isTurnaround: Bool
+    /// 这句弹在哪个和弦上：和弦根音比调的主音高几个半音（0 = I 级，5 = IV 级，7 = V 级）；
+    /// nil = 整个进行都能用。设了以后，级数按这个和弦的根音来标
+    public let chordOffset: Int?
 
     /// 自己输入的乐句：referenceTonic = 写谱时用的调的主音
     public init(id: String, name: String, detail: String, type: PentatonicType, usesBlueNote: Bool,
-                referenceTonic: Int, events: [LickEvent], isTurnaround: Bool = false) {
+                referenceTonic: Int, events: [LickEvent], isTurnaround: Bool = false, chordOffset: Int? = nil) {
         self.isTurnaround = isTurnaround
+        self.chordOffset = chordOffset
         self.id = id
         self.name = name
         self.detail = detail
@@ -117,6 +121,12 @@ public struct Lick: Identifiable, Hashable, Sendable {
         let shift = candidates.contains(0) ? 0 : candidates.min { abs(Double(low + high) / 2 + Double($0) - 7) < abs(Double(low + high) / 2 + Double($1) - 7) } ?? d0
 
         let scale = PentatonicScale(tonicPitchClass: pc, type: type, includeBlueNote: true)
+        // 弹在某个和弦上的乐句：级数相对这个和弦的根音（例如在 F7 上，A 标成 3，E♭ 标成 ♭7）
+        let chordRoot = chordOffset.map { MusicKey(tonicPitchClass: (pc + $0) % 12, mode: .major).tonic }
+        func degreeOf(_ pitchClass: Int) -> ScaleDegree {
+            if let chordRoot { return Self.chromaticDegree(pitchClass, tonic: chordRoot) }
+            return scale.degree(forPitchClass: pitchClass) ?? Self.chromaticDegree(pitchClass, tonic: scale.tonic)
+        }
         var start = 0.0
         return events.map { e in
             defer { start += e.beats }
@@ -127,12 +137,12 @@ public struct Lick: Identifiable, Hashable, Sendable {
             let s = 6 - string
             let fret = e.fret + shift
             let midi = GuitarVoicing.openStringMIDI[s] + fret
-            let degree = scale.degree(forPitchClass: midi % 12)
-                ?? Self.chromaticDegree(midi % 12, tonic: scale.tonic)
+            let degree = degreeOf(midi % 12)
             let note = FretNote(stringIndex: s, fret: fret, degree: degree)
             var label = degree.label == "1" ? "R" : degree.label
             let bend = e.technique.bendSemitones
-            if bend > 0, let target = scale.degree(forPitchClass: (midi + bend) % 12) {
+            if bend > 0 {
+                let target = degreeOf((midi + bend) % 12)
                 label += "↗" + (target.label == "1" ? "R" : target.label)
             }
             let tab: String
