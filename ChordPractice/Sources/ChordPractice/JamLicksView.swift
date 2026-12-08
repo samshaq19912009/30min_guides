@@ -283,7 +283,11 @@ struct TabStaff: View {
         let base: String
         switch beats {
         case let b where abs(b - 1.0 / 3) < 0.01: base = "³"
+        case 0.125: base = "32分"
+        case 0.25: base = "16分"
+        case 0.375: base = "16分."
         case 0.5: base = "♪"
+        case 0.75: base = "♪."
         case 1: base = "♩"
         case 1.5: base = "♩."
         case 2: base = "𝅗𝅥"

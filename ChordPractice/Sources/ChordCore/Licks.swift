@@ -215,6 +215,7 @@ public enum LickParser {
         case "e": base = 0.5
         case "s": base = 0.25
         case "t": base = 1.0 / 3
+        case "z": base = 0.125
         default: return nil
         }
         return dotted ? base * 1.5 : base
