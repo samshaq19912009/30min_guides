@@ -160,7 +160,7 @@ public struct MusicKey: Hashable, Sendable {
 // MARK: - 和弦
 
 public enum ChordQuality: String, CaseIterable, Sendable {
-    case major, minor, diminished, dominant7, major7, minor7, halfDiminished7
+    case major, minor, diminished, dominant7, major7, minor7, halfDiminished7, dominant9, dominant7Sharp9
 
     public var suffix: String {
         switch self {
@@ -171,6 +171,8 @@ public enum ChordQuality: String, CaseIterable, Sendable {
         case .major7: return "maj7"
         case .minor7: return "m7"
         case .halfDiminished7: return "m7♭5"
+        case .dominant9: return "9"
+        case .dominant7Sharp9: return "7♯9"
         }
     }
 
@@ -183,6 +185,8 @@ public enum ChordQuality: String, CaseIterable, Sendable {
         case .major7: return "大七和弦"
         case .minor7: return "小七和弦"
         case .halfDiminished7: return "半减七和弦"
+        case .dominant9: return "属九和弦"
+        case .dominant7Sharp9: return "属七升九和弦"
         }
     }
 
@@ -196,10 +200,16 @@ public enum ChordQuality: String, CaseIterable, Sendable {
         case .major7: return [(0, 0), (2, 4), (4, 7), (6, 11)]
         case .minor7: return [(0, 0), (2, 3), (4, 7), (6, 10)]
         case .halfDiminished7: return [(0, 0), (2, 3), (4, 6), (6, 10)]
+        // 九音写在最后（比根音高一个八度多一个全音）
+        case .dominant9: return [(0, 0), (2, 4), (4, 7), (6, 10), (1, 2)]
+        case .dominant7Sharp9: return [(0, 0), (2, 4), (4, 7), (6, 10), (1, 3)]
         }
     }
 
-    var isMajorFamily: Bool { self == .major || self == .dominant7 || self == .major7 }
+    var isMajorFamily: Bool { self == .major || self == .major7 || isDominant }
+
+    /// 属七、属九、属七升九：布鲁斯里 I、IV、V 都可以用
+    public var isDominant: Bool { self == .dominant7 || self == .dominant9 || self == .dominant7Sharp9 }
 }
 
 public struct Chord: Hashable, Sendable {
@@ -237,6 +247,8 @@ public struct Chord: Hashable, Sendable {
         case .dominant7, .minor7: return base + "7"
         case .major7: return base + "maj7"
         case .halfDiminished7: return base + "ø7"
+        case .dominant9: return base + "9"
+        case .dominant7Sharp9: return base + "7♯9"
         }
     }
 }

@@ -160,7 +160,7 @@ public struct SoloGuide: Sendable {
 
     /// 主和弦是属七和弦（I7）= 布鲁斯
     public var isBlues: Bool {
-        chords.contains { $0.degree == 0 && $0.alteration == 0 && $0.quality == .dominant7 }
+        chords.contains { $0.degree == 0 && $0.alteration == 0 && $0.quality.isDominant }
     }
 
     public var choices: [SoloScaleChoice] {

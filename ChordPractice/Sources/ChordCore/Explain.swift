@@ -43,6 +43,8 @@ extension Chord {
         case (6, 10): return ("七音", "小七度", "♭7")
         case (6, 11): return ("七音", "大七度", "7")
         case (6, 9): return ("七音", "减七度", "𝄫7")
+        case (1, 2): return ("九音", "大九度", "9")
+        case (1, 3): return ("九音", "增九度", "♯9")
         default: return ("和弦音", "\(semitones) 个半音", "?")
         }
     }
@@ -58,6 +60,8 @@ extension ChordQuality {
         case .major7: return "major 7th"
         case .minor7: return "minor 7th"
         case .halfDiminished7: return "half-diminished 7th"
+        case .dominant9: return "dominant 9th"
+        case .dominant7Sharp9: return "dominant 7th sharp 9"
         }
     }
 
@@ -71,6 +75,8 @@ extension ChordQuality {
         case .major7: return "温柔、梦幻、有空气感，常见于爵士、Bossa Nova、City Pop。"
         case .minor7: return "比小三和弦更圆润、更放松，爵士和 R&B 里非常常用。"
         case .halfDiminished7: return "暗淡、悬而未决，最常出现在小调 ii–V–i 的 ii 级。"
+        case .dominant9: return "属七和弦再加一个 9 音，更丰满、更“爵士 / 放克”，布鲁斯和 R&B 里常用来代替属七。"
+        case .dominant7Sharp9: return "大三度和升九度（听起来像小三度）同时响，又大又小、又亮又脏——著名的“Hendrix 和弦”，布鲁斯摇滚的招牌。"
         }
     }
 }
@@ -136,6 +142,18 @@ public enum ChordExplainer {
             }
         }
 
+        // 九和弦、7♯9：布鲁斯里用来代替属七
+        if chord.quality == .dominant9 || chord.quality == .dominant7Sharp9 {
+            let color = chord.quality == .dominant9
+                ? "在属七和弦上加了 9 音（\(chord.notes[4].display)），声音更丰满"
+                : "在属七和弦上加了 ♯9 音（\(chord.notes[4].display)），和三音 \(chord.notes[1].display) 一起响，又大又小，非常“布鲁斯”"
+            switch (key.mode, degree) {
+            case (.major, 4): return "\(roman)：属和弦，\(color)。放在 12 小节最后一小节，把音乐推回开头的 I 级。"
+            case (.major, 0), (.major, 3): return "\(roman)：布鲁斯的做法——I 级、IV 级也用属和弦，\(color)。"
+            default: return "\(roman)：属和弦的扩展，\(color)。"
+            }
+        }
+
         // 调外 / 特殊用法
         if chord.quality != diatonic {
             switch (key.mode, degree, chord.quality) {
@@ -195,7 +213,7 @@ public enum ChordExplainer {
         if let lowest = played.min(by: { ($0.midi ?? 0) < ($1.midi ?? 0) }), let tone = lowest.tone {
             if tone.semitones == 0 {
                 tips.append("最低音是 \(lowest.stringNumber)弦的 \(tone.note.display)（根音），所以这是原位和弦，听起来最稳。扫弦时从 \(lowest.stringNumber)弦开始扫。")
-            } else {
+            } else if played.contains(where: { $0.tone?.semitones == 0 }) {
                 tips.append("最低音是 \(tone.note.display)（\(tone.role)），这是转位和弦。")
             }
         }
@@ -208,7 +226,10 @@ public enum ChordExplainer {
             tips.append("空弦（○）：\(open.joined(separator: "、"))，注意别被手指碰到，让它自然响。")
         }
         let present = Set(played.compactMap { $0.tone?.semitones })
-        let missing = chord.tones.filter { !present.contains($0.semitones) }
+        let missing = chord.tones.filter { !present.contains($0.semitones) && $0.semitones != 0 }
+        if !present.contains(0) {
+            tips.append("这是无根音按法：根音 \(chord.root.display) 不弹（通常由贝斯弹），手指留给 3、♭7、9 这些更有颜色的音。")
+        }
         if !missing.isEmpty {
             tips.append("这个按法省略了\(missing.map { "\($0.role) \($0.note.display)" }.joined(separator: "、"))，不影响和弦性质，吉他上很常见。")
         }

@@ -17,6 +17,8 @@ final class PracticeModel: ObservableObject {
     @Published var randomLength = 4 { didSet { if isRandom { regenerate() } } }
     /// 按法风格：默认只用可移动指型（不用空弦）
     @Published var voicingStyle: VoicingStyle = .movable { didSet { voicingChoice = [:] } }
+    /// 第一个和弦的根音在哪根弦：nil = 自动，0 = 6 弦（教材 Set 1），1 = 5 弦（Set 2）
+    @Published var startRootString: Int? = nil { didSet { voicingChoice = [:] } }
 
     // MARK: 练习
     @Published var bpm: Double = 80 { didSet { if isPlaying { scheduleTimer() } } }
@@ -69,7 +71,8 @@ final class PracticeModel: ObservableObject {
 
     /// 整个进行的按法：每个和弦尽量靠近上一个和弦的把位
     var voiceLeading: [(options: [GuitarVoicing], chosen: Int)] {
-        GuitarChords.voiceLead(chords, style: voicingStyle, overrides: voicingChoice)
+        GuitarChords.voiceLead(chords, style: voicingStyle, overrides: voicingChoice,
+                               startRootString: startRootString)
     }
 
     func voicings(at index: Int) -> [GuitarVoicing] {

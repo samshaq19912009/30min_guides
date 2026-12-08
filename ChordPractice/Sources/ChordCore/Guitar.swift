@@ -13,12 +13,15 @@ public struct GuitarVoicing: Hashable, Sendable {
     public let fingers: [Int?]?
     public let barre: Barre?
     public let label: String
+    /// 根音所在的弦（frets 下标，0 = 6 弦）；无根音按法里是“隐含”的根音弦
+    public let rootString: Int?
 
-    public init(frets: [Int?], fingers: [Int?]? = nil, label: String) {
+    public init(frets: [Int?], fingers: [Int?]? = nil, label: String, rootString: Int? = nil) {
         precondition(frets.count == 6)
         self.frets = frets
         self.fingers = fingers
         self.label = label
+        self.rootString = rootString
         self.barre = Self.findBarre(frets: frets, fingers: fingers)
     }
 
@@ -112,7 +115,7 @@ public enum GuitarChords {
     /// 给一串和弦挑按法：每个和弦尽量靠近上一个和弦的把位（教材里“箭头都指向同一品”）。
     /// `overrides[i]` 是用户手动选的按法下标。
     public static func voiceLead(_ chords: [Chord], style: VoicingStyle, overrides: [Int: Int] = [:],
-                                 startNear: Int = 5) -> [(options: [GuitarVoicing], chosen: Int)] {
+                                 startNear: Int = 5, startRootString: Int? = nil) -> [(options: [GuitarVoicing], chosen: Int)] {
         var result: [(options: [GuitarVoicing], chosen: Int)] = []
         var previous: GuitarVoicing?
         for (i, chord) in chords.enumerated() {
@@ -122,7 +125,11 @@ public enum GuitarChords {
                 chosen = o % options.count
             } else if style == .movable, !options.isEmpty {
                 let target = previous?.position ?? startNear
-                let best = closest(in: options, to: target)!
+                // 第一个和弦可以指定根音在哪根弦（教材里的 Set 1 / Set 2）
+                let pool = i == 0 && startRootString != nil
+                    ? options.filter { $0.rootString == startRootString }
+                    : options
+                let best = closest(in: pool.isEmpty ? options : pool, to: target)!
                 chosen = options.firstIndex(of: best) ?? 0
             }
             result.append((options, chosen))
@@ -195,6 +202,18 @@ public enum GuitarChords {
             // 教材里的 “V7 type 2”：x 3 2 4 1 x，不用横按
             Shape(rootString: 1, offsets: [nil, 0, -1, 0, -2, nil], fingers: [nil, 3, 2, 4, 1, nil], name: "5弦根音 type 2"),
         ],
+        .dominant9: [
+            // 教材 Set 1 的 I9：根音在 6 弦但不弹，x 1 3 2 4 x
+            Shape(rootString: 0, offsets: [nil, -1, 0, -1, 0, nil], fingers: [nil, 1, 3, 2, 4, nil], name: "6弦根音（不弹）"),
+            // 5 弦根音：x 2 1 3 3 3
+            Shape(rootString: 1, offsets: [nil, 0, -1, 0, 0, 0], fingers: [nil, 2, 1, 3, 3, 3], name: "5弦根音"),
+        ],
+        .dominant7Sharp9: [
+            // “Hendrix 和弦”：x 2 1 3 4 x
+            Shape(rootString: 1, offsets: [nil, 0, -1, 0, 1, nil], fingers: [nil, 2, 1, 3, 4, nil], name: "5弦根音"),
+            // 6 弦根音：1 3 1 2 4 4
+            Shape(rootString: 0, offsets: [0, 2, 0, 1, 3, 3], fingers: [1, 3, 1, 2, 4, 4], name: "6弦根音"),
+        ],
         .major7: [
             Shape(rootString: 0, offsets: [0, nil, 1, 1, 0, nil], fingers: [2, nil, 3, 4, 1, nil], name: "6弦根音"),
             Shape(rootString: 1, offsets: [nil, 0, 2, 1, 2, 0], fingers: [nil, 1, 3, 2, 4, 1], name: "5弦根音"),
@@ -236,7 +255,7 @@ public enum GuitarChords {
                 return fret == 0 ? 0 : finger
             }
             let label = hasOpen ? "开放和弦" : "\(shape.name) · \(root)品"
-            result.append(GuitarVoicing(frets: frets, fingers: fingers, label: label))
+            result.append(GuitarVoicing(frets: frets, fingers: fingers, label: label, rootString: shape.rootString))
         }
         return result
     }

@@ -80,6 +80,14 @@ public struct ProgressionTemplate: Identifiable, Hashable, Sendable {
               detail: "I7–I7–I7–I7 | IV7–IV7–I7–I7 | V7–IV7–I7–V7。建议每个和弦 4 拍，正好 12 小节一轮。",
               mode: .major, steps: [0, 0, 0, 0, 3, 3, 0, 0, 4, 3, 0, 4].map { ProgressionStep.dom7($0) },
               forcesSevenths: true),
+        .init(id: "blues-9", name: "布鲁斯 · 12小节（九和弦 / 7♯9）",
+              detail: "I9–I9–I9–I7♯9 | IV9–IV9–I9–I9 | V9–IV9–I9–V7♯9。把属七换成九和弦和 7♯9，声音更丰满。按法选“可移动”，再选 Set 1（I 级根音在 6 弦）或 Set 2（根音在 5 弦），每个和弦都会落在离上一个最近的把位。",
+              mode: .major,
+              steps: [0, 0, 0].map { ProgressionStep($0, triad: .dominant9, seventh: .dominant9) }
+                  + [ProgressionStep(0, triad: .dominant7Sharp9, seventh: .dominant7Sharp9)]
+                  + [3, 3, 0, 0, 4, 3, 0].map { ProgressionStep($0, triad: .dominant9, seventh: .dominant9) }
+                  + [ProgressionStep(4, triad: .dominant7Sharp9, seventh: .dominant7Sharp9)],
+              forcesSevenths: true),
         .init(id: "blues-quick", name: "布鲁斯 · Quick Change",
               detail: "第 2 小节先去 IV7 再回来：I7–IV7–I7–I7 | IV7–IV7–I7–I7 | V7–IV7–I7–V7。实际演奏里最常见。",
               mode: .major, steps: [0, 3, 0, 0, 3, 3, 0, 0, 4, 3, 0, 4].map { ProgressionStep.dom7($0) },

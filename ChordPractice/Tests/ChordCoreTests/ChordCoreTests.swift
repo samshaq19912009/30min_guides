@@ -146,7 +146,12 @@ struct ChordCoreTests {
                     let tag = "\(chord.name) \(v.tabString)"
                     #expect(!v.usesOpenStrings, "\(tag) 用了空弦")
                     #expect(Set(v.pitchClasses).isSubset(of: chord.pitchClasses), "\(tag)")
-                    #expect(v.midiNotes.min()! % 12 == chord.root.pitchClass, "\(tag) 低音不是根音")
+                    // 无根音按法（教材的 9 和弦 x 1 3 2 4 x）不弹根音，其余按法低音都是根音
+                    if v.pitchClasses.contains(chord.root.pitchClass) {
+                        #expect(v.midiNotes.min()! % 12 == chord.root.pitchClass, "\(tag) 低音不是根音")
+                    } else {
+                        #expect(quality == .dominant9, "\(tag) 没有根音")
+                    }
                     let fingers = v.fingers ?? []
                     for (fret, finger) in zip(v.frets, fingers) {
                         #expect((fret == nil) == (finger == nil), "\(tag) 指法和按弦不对应")
@@ -507,6 +512,46 @@ struct ChordCoreTests {
         #expect(inA[2].note?.degree.note.description == "C#")
         let inE = lick.placed(tonicPitchClass: 4)
         #expect(inE[0].label == "4↗5")
+    }
+
+    /// 九和弦 / 7♯9：按法只含和弦音；Set 1、Set 2 在 A 调里和教材的按法一致
+    @Test func ninthChordSets() {
+        for pc in 0..<12 {
+            for q in [ChordQuality.dominant9, .dominant7Sharp9] {
+                let chord = Chord(root: MusicKey(tonicPitchClass: pc, mode: .major).tonic, quality: q)
+                let voicings = GuitarChords.voicings(for: chord, style: .movable)
+                #expect(!voicings.isEmpty)
+                for v in voicings {
+                    #expect(Set(v.pitchClasses).isSubset(of: chord.pitchClasses), "\(chord.name) \(v.tabString)")
+                    #expect(v.pitchClasses.contains(chord.tones[1].note.pitchClass), "\(chord.name) 缺三音")
+                    #expect(v.pitchClasses.contains(chord.tones[4].note.pitchClass), "\(chord.name) 缺九音")
+                }
+            }
+        }
+        let a = MusicKey(tonicPitchClass: 9, mode: .major)
+        let t = ProgressionTemplate.all(for: .major).first { $0.id == "blues-9" }!
+        let chords = t.steps.map { a.chord(for: $0, sevenths: true) }
+        #expect(chords.map(\.name) == ["A9", "A9", "A9", "A7♯9", "D9", "D9", "A9", "A9", "E9", "D9", "A9", "E7♯9"])
+        func frets(_ set: Int) -> [String: [Int?]] {
+            let lead = GuitarChords.voiceLead(chords, style: .movable, startRootString: set)
+            var result: [String: [Int?]] = [:]
+            for (i, c) in chords.enumerated() where result[c.name] == nil {
+                result[c.name] = lead[i].options[lead[i].chosen].frets
+            }
+            return result
+        }
+        let set1 = frets(0)
+        #expect(set1["A9"] == [nil, 4, 5, 4, 5, nil])
+        #expect(set1["D9"] == [nil, 5, 4, 5, 5, 5])
+        #expect(set1["E9"] == [nil, 7, 6, 7, 7, 7])
+        #expect(set1["E7♯9"] == [nil, 7, 6, 7, 8, nil])
+        let set2 = frets(1)
+        #expect(set2["A9"] == [nil, 12, 11, 12, 12, 12])
+        #expect(set2["A7♯9"] == [nil, 12, 11, 12, 13, nil])
+        #expect(set2["D9"] == [nil, 9, 10, 9, 10, nil])
+        #expect(set2["E9"] == [nil, 11, 12, 11, 12, nil])
+        #expect(set2["E7♯9"] == [12, 14, 12, 13, 15, 15])
+        #expect(Chord(root: NoteName("E")!, quality: .dominant7Sharp9).notes.map(\.description) == ["E", "G#", "B", "D", "F##"])
     }
 }
 

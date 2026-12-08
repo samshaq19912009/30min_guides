@@ -107,6 +107,14 @@ private struct ProgressionStrip: View {
                 .pickerStyle(.segmented)
                 .frame(width: 260)
                 .help("可移动：只用横按 / 封闭指型，不用空弦，并自动挑离上一个和弦最近的把位")
+                Picker("第一个和弦", selection: $model.startRootString) {
+                    Text("自动").tag(Int?.none)
+                    Text("Set 1 · 根音在 6 弦").tag(Int?.some(0))
+                    Text("Set 2 · 根音在 5 弦").tag(Int?.some(1))
+                }
+                .frame(width: 260)
+                .disabled(model.voicingStyle != .movable)
+                .help("像教材的 Set 1 / Set 2：选第一个和弦的根音在哪根弦，后面的和弦自动挑离它最近的把位")
             }
             ScrollViewReader { proxy in
                 ScrollView(.horizontal, showsIndicators: true) {
