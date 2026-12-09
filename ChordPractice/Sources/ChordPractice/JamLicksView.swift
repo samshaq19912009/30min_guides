@@ -59,6 +59,7 @@ struct LickLibraryView: View {
                        onSave: { myLicks.save($0); jam.selectedLickID = "user-" + $0.id.uuidString; editing = nil },
                        onCancel: { editing = nil })
                 .environmentObject(jam)
+                .environmentObject(myLicks)
         }
     }
 
@@ -67,6 +68,8 @@ struct LickLibraryView: View {
             HStack(spacing: 12) {
                 Text("我的乐句").font(.title3.bold())
                 Text("照着教材输入，只保存在这台 Mac 上").font(.caption).foregroundStyle(.secondary)
+                Toggle("示范声音", isOn: $jam.demoSound)
+                    .help("关掉以后示范不出声，只有六线谱高亮跟着走，你自己弹")
                 Spacer()
                 Button {
                     myLicks.revealInFinder()
@@ -101,7 +104,14 @@ struct LickLibraryView: View {
                                  subtitle: "原谱 \(u.keyName) → 现在按 \(targetName(for: lick))"
                                     + (u.chordOffset.map { "，弹在 " + u.chordName(offset: $0, keyTonic: targetTonic(for: lick)) + " 上，级数相对这个和弦" } ?? ""),
                                  onEdit: { editing = u },
-                                 onDelete: { myLicks.delete(u) })
+                                 onDelete: { myLicks.delete(u) },
+                                 onPlayWithBacking: myLicks.backingURL(for: u).map { url in
+                                     {
+                                         jam.playWithBacking(lick, notes: lick.placed(tonicPitchClass: u.tonicPitchClass),
+                                                             audio: url, bpm: u.backingBPM ?? 100,
+                                                             offset: u.backingOffset ?? 0)
+                                     }
+                                 })
                     }
                 }
             }
@@ -133,7 +143,7 @@ struct LickLibraryView: View {
     private func lickFretboard(_ lick: Lick) -> some View {
         let tonic = lick.isTurnaround ? chordModel.key.tonic.pitchClass : targetTonic(for: lick)
         let notes = lick.placed(tonicPitchClass: tonic)
-        let fretNotes = notes.compactMap(\.note)
+        let fretNotes = notes.compactMap(\.note) + notes.flatMap(\.extraNotes)
         var seen = Set<FretNote>()
         let unique = fretNotes.filter { seen.insert($0).inserted }
         let current: FretNote? = jam.playingLickID == lick.id ? jam.lickStep.flatMap { notes.indices.contains($0) ? notes[$0].note : nil } : nil
@@ -166,6 +176,8 @@ private struct LickCard: View {
     var subtitle: String? = nil
     var onEdit: (() -> Void)? = nil
     var onDelete: (() -> Void)? = nil
+    /// 有导入伴奏音频的乐句：跟伴奏一起放
+    var onPlayWithBacking: (() -> Void)? = nil
     var isTurnaround = false
 
     var body: some View {
@@ -207,6 +219,16 @@ private struct LickCard: View {
                 .tint(isCall ? .orange : nil)
                 .buttonStyle(.bordered)
                 .help("伴奏时示范弹这句，接着空出同样长的时间给你接")
+                if let onPlayWithBacking {
+                    Button {
+                        if jam.audioLickID == lick.id { jam.stopLick() } else { onPlayWithBacking() }
+                    } label: {
+                        Label(jam.audioLickID == lick.id ? "停止伴奏" : "跟伴奏播放",
+                              systemImage: jam.audioLickID == lick.id ? "stop.circle" : "music.note.list")
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .help("放导入的伴奏音频，六线谱跟着伴奏走")
+                }
                 if let onEdit {
                     Button(action: onEdit) { Image(systemName: "pencil") }
                         .help("编辑")
@@ -223,8 +245,14 @@ private struct LickCard: View {
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            ScrollView(.horizontal, showsIndicators: false) {
-                TabStaff(notes: notes, current: playing ? jam.lickStep : nil)
+            // 长的乐句：播放时六线谱自动跟着滚动
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal, showsIndicators: true) {
+                    TabStaff(notes: notes, current: playing ? jam.lickStep : nil)
+                }
+                .onChange(of: jam.lickStep) { step in
+                    if playing, let step { proxy.scrollTo(step, anchor: .center) }
+                }
             }
         }
         .padding(12)
@@ -245,15 +273,23 @@ struct TabStaff: View {
         HStack(alignment: .top, spacing: 0) {
             column(lines: ["e", "B", "G", "D", "A", "E"], label: "级数", rhythm: "节奏", highlighted: false)
             ForEach(Array(notes.enumerated()), id: \.offset) { i, n in
-                let width = max(n.tabText.count, 1) + 2
+                // 每根弦上写什么：主音写技巧，和弦里的其他音只写品位
+                let texts: [Int: String] = {
+                    var t: [Int: String] = [:]
+                    for x in n.extraNotes { t[x.stringNumber] = "\(x.fret)" }
+                    if let note = n.note { t[note.stringNumber] = n.tabText }
+                    return t
+                }()
+                let width = (texts.values.map(\.count).max() ?? 1) + 2
                 let lines = (1...6).map { string -> String in
-                    if let note = n.note, note.stringNumber == string {
-                        return "-" + n.tabText + String(repeating: "-", count: width - n.tabText.count - 1)
+                    if let text = texts[string] {
+                        return "-" + text + String(repeating: "-", count: width - text.count - 1)
                     }
                     return String(repeating: "-", count: width)
                 }
                 column(lines: lines, label: n.label, rhythm: Self.rhythm(n.beats, rest: n.isRest),
                        highlighted: i == current)
+                    .id(i)
                 // 每小节画一条小节线
                 if Self.endsBar(n) {
                     column(lines: Array(repeating: "|", count: 6), label: "", rhythm: "", highlighted: false)

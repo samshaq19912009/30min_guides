@@ -56,6 +56,15 @@ public struct LickEvent: Hashable, Sendable {
     /// 时值（拍）
     public let beats: Double
     public let technique: LickTechnique
+    /// 和弦 / 双音：同时弹的其他音
+    public var extra: [LickChordNote] = []
+}
+
+/// 和弦里同时弹的一个音
+public struct LickChordNote: Hashable, Sendable {
+    /// 1 = 高音 E 弦 … 6 = 低音 E 弦
+    public let string: Int
+    public let fret: Int
 }
 
 /// 移到某个调以后，乐句里的一个事件
@@ -69,6 +78,8 @@ public struct PlacedLickNote: Hashable, Sendable {
     public let tabText: String
     /// 级数，例如 "4"、"4↗5"
     public let label: String
+    /// 和弦 / 双音里同时弹的其他音
+    public var extraNotes: [FretNote] = []
 
     public var midi: Int? { note?.midi }
     public var isRest: Bool { note == nil }
@@ -114,7 +125,7 @@ public struct Lick: Identifiable, Hashable, Sendable {
 
     /// 平移到某个调：选一个让整句落在指板中间（0～17 品）的位置
     public func placed(tonicPitchClass pc: Int) -> [PlacedLickNote] {
-        let frets = events.filter { $0.string != nil }.map(\.fret)
+        let frets = events.filter { $0.string != nil }.map(\.fret) + events.flatMap { $0.extra.map(\.fret) }
         let low = frets.min() ?? 0, high = frets.max() ?? 0
         let d0 = ((pc - referenceTonic) % 12 + 12) % 12
         let candidates = [d0, d0 - 12].filter { low + $0 >= 0 && high + $0 <= PentatonicScale.maxFret }
@@ -155,8 +166,18 @@ public struct Lick: Identifiable, Hashable, Sendable {
             case .slide: tab = "/\(fret)"
             case .vibrato: tab = "\(fret)~"
             }
+            let extras = e.extra.map { x -> FretNote in
+                let xs = 6 - x.string
+                let xf = x.fret + shift
+                return FretNote(stringIndex: xs, fret: xf, degree: degreeOf((GuitarVoicing.openStringMIDI[xs] + xf) % 12))
+            }
+            if !extras.isEmpty {
+                // 和弦：标出所有音的级数，从低音到高音
+                let all = ([note] + extras).sorted { $0.midi < $1.midi }
+                label = all.map { $0.degree.label == "1" ? "R" : $0.degree.label }.joined(separator: "·")
+            }
             return PlacedLickNote(note: note, startBeat: start, beats: e.beats, technique: e.technique,
-                                  tabText: tab, label: label)
+                                  tabText: tab, label: label, extraNotes: extras)
         }
     }
 }
@@ -201,8 +222,28 @@ public enum LickParser {
                 events.append(LickEvent(string: nil, fret: 0, beats: duration, technique: .none))
                 continue
             }
-            if let e = Self.note(token, beats: duration) {
-                events.append(e)
+            // 连音线：和前一个音连起来，不重新弹，只是把前一个音拉长
+            if token.hasSuffix("=") {
+                if let last = events.popLast() {
+                    events.append(LickEvent(string: last.string, fret: last.fret, beats: last.beats + duration,
+                                            technique: last.technique, extra: last.extra))
+                } else {
+                    errors.append("“\(token)”前面没有可以连的音")
+                }
+                continue
+            }
+            // 和弦 / 双音：用 + 连起来，第一个音可以带技巧
+            let parts = token.split(separator: "+").map(String.init)
+            if var e = Self.note(parts[0], beats: duration) {
+                var ok = true
+                for part in parts.dropFirst() {
+                    if let x = Self.note(part, beats: duration), let string = x.string {
+                        e.extra.append(LickChordNote(string: string, fret: x.fret))
+                    } else {
+                        ok = false
+                    }
+                }
+                if ok { events.append(e) } else { errors.append("看不懂“\(token)”") }
             } else {
                 errors.append("看不懂“\(token)”")
             }
@@ -252,10 +293,10 @@ public enum LickParser {
         if pieces.count == 2 {
             guard let target = Int(pieces[1]), (1...3).contains(target - fret), technique == .none else { return nil }
             technique = vibrato ? .bendVibrato(target - fret) : .bend(target - fret)
-        } else if vibrato {
-            if technique != .none { return nil }
+        } else if vibrato, technique == .none {
             technique = .vibrato
         }
+        // 捶 / 勾 / 滑进来再揉弦（例如 3:/9~）：保留捶勾滑，揉弦记号接受但不单独记录
         return LickEvent(string: string, fret: fret, beats: beats, technique: technique)
     }
 }

@@ -583,5 +583,23 @@ struct ChordCoreTests {
                          referenceTonic: 0, events: events)
         #expect(plain.placed(tonicPitchClass: 0).map(\.label) == ["6", "♭3", "4", "♭7"])
     }
+
+    /// 和弦 / 双音（+）和连音线（=）
+    @Test func lickChordsAndTies() {
+        let r = LickParser.parse("q 1:7+2:8+3:7 e 1:7+2:8+3:7 1:7+2:8+3:7= s 3:7 e. 3:/9~ q 3:9=")
+        #expect(r.errors.isEmpty)
+        #expect(r.events.count == 4)
+        #expect(r.events[0].extra == [LickChordNote(string: 2, fret: 8), LickChordNote(string: 3, fret: 7)])
+        #expect(r.events[1].beats == 1)            // 八分 + 连音线八分
+        #expect(r.events[3].beats == 1.75)         // 附点八分 + 连音线四分
+        #expect(r.events[3].technique == .slide)
+        let lick = Lick(id: "g", name: "g", detail: "", type: .major, usesBlueNote: false,
+                        referenceTonic: 7, events: r.events)
+        let placed = lick.placed(tonicPitchClass: 7)
+        #expect(placed[0].extraNotes.map(\.midi).sorted() == [62, 67])   // D G
+        #expect(placed[0].label == "5·R·3")                                // D G B
+        #expect(placed[3].startBeat == 2.25)
+        #expect(LickParser.parse("= 1:7+9:1").errors.count == 2)
+    }
 }
 

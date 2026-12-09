@@ -1,4 +1,5 @@
 import SwiftUI
+import AVFoundation
 import ChordCore
 
 /// 伴奏里弹和弦的乐器
@@ -236,6 +237,26 @@ final class JamModel: ObservableObject {
     // MARK: 乐句示范
 
     /// 试听一个乐句。伴奏在放时，从下一小节的第一拍开始
+    /// 示范乐句时出不出声（关掉只看六线谱高亮，自己弹）
+    @Published var demoSound = true
+    /// 正在放的伴奏音频（自己导入的 mp3 等）
+    private var backingAudio: AVAudioPlayer?
+    @Published private(set) var audioLickID: String?
+
+    /// 跟导入的伴奏音频一起放：伴奏从头开始，乐句在 offset 秒后按 bpm 开始
+    func playWithBacking(_ lick: Lick, notes: [PlacedLickNote], audio url: URL, bpm: Double, offset: Double) {
+        if isPlaying { stop() }
+        stopLick()
+        guard let audio = try? AVAudioPlayer(contentsOf: url) else { return }
+        audio.prepareToPlay()
+        let lead = 0.15
+        audio.play(atTime: audio.deviceCurrentTime + lead)
+        backingAudio = audio
+        audioLickID = lick.id
+        selectedLickID = lick.id
+        schedule(lick.id, notes, bpmOverride: bpm, delay: lead + offset)
+    }
+
     func playLick(_ lick: Lick, notes: [PlacedLickNote]) {
         selectedLickID = lick.id
         if isPlaying {
@@ -287,6 +308,9 @@ final class JamModel: ObservableObject {
         lickStep = nil
         playingLickID = nil
         player.stopLead()
+        backingAudio?.stop()
+        backingAudio = nil
+        audioLickID = nil
     }
 
     private func onBarStart(bar: Int) {
@@ -315,12 +339,15 @@ final class JamModel: ObservableObject {
         return timeline.last { $0.start <= pos }?.chord.root.pitchClass
     }
 
-    private func schedule(_ id: String, _ notes: [PlacedLickNote]) {
-        stopLick()
+    private func schedule(_ id: String, _ notes: [PlacedLickNote], bpmOverride: Double? = nil, delay: Double = 0) {
+        if bpmOverride == nil { stopLick() } else {
+            lickToken += 1
+            player.stopLead()
+        }
         let token = lickToken
         playingLickID = id
-        let spb = 60.0 / bpm
-        let swing = isPlaying && style.swing
+        let spb = 60.0 / (bpmOverride ?? bpm)
+        let swing = bpmOverride == nil && isPlaying && style.swing
         /// 摇摆时，反拍的八分音符往后推到三连音的第三份
         func time(_ beat: Double) -> Double {
             let whole = beat.rounded(.down)
@@ -328,16 +355,20 @@ final class JamModel: ObservableObject {
             return (whole + (swing && abs(frac - 0.5) < 0.01 ? 2.0 / 3 : frac)) * spb
         }
         for (i, n) in notes.enumerated() {
-            DispatchQueue.main.asyncAfter(deadline: .now() + time(n.startBeat)) { [weak self] in
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay + time(n.startBeat)) { [weak self] in
                 guard let self, self.lickToken == token else { return }
                 self.lickStep = i
-                guard let midi = n.midi else { return }
+                guard self.demoSound, let midi = n.midi else { return }
                 let duration = max(time(n.startBeat + n.beats) - time(n.startBeat), 0.08) * 0.97
                 self.player.lead(midi, duration: duration, bend: n.technique.bendSemitones,
                                  vibrato: n.technique.hasVibrato, velocity: n.technique.isLegato ? 72 : 100)
+                // 和弦 / 双音的其他音
+                for x in n.extraNotes {
+                    self.player.pluck(x.midi, duration: duration, velocity: 85)
+                }
             }
         }
-        let end = time((notes.last?.startBeat ?? 0) + (notes.last?.beats ?? 0))
+        let end = delay + time((notes.last?.startBeat ?? 0) + (notes.last?.beats ?? 0))
         DispatchQueue.main.asyncAfter(deadline: .now() + end) { [weak self] in
             guard let self, self.lickToken == token else { return }
             self.lickStep = nil
